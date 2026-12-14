@@ -1,0 +1,54 @@
+# Drivers
+
+Choose among the ten built-in geolocation drivers — eight HTTP APIs, Cloudflare edge headers, and local or web MaxMind GeoIP2 — or implement the `Driver` trait for a custom source.
+
+## Built-in driver summary
+
+| Driver name | Struct | Transport | Credentials | Notes |
+| --- | --- | --- | --- | --- |
+| `ip_api` | `IpApiDriver` | HTTP (`http://ip-api.com`) | None | Free tier; default primary driver |
+| `ip_api_pro` | `IpApiProDriver` | HTTPS (`https://pro.ip-api.com`) | `IP_API_TOKEN` | Requires HTTPS |
+| `ip_info` | `IpInfoDriver` | HTTPS (`https://ipinfo.io`) | Optional `IPINFO_TOKEN` | Defaults to HTTPS; HTTPS required with token |
+| `ip_info_lite` | `IpInfoLiteDriver` | HTTPS (`https://api.ipinfo.io/lite`) | Optional `IPINFO_TOKEN` | Country-only fields; HTTPS required with token |
+| `ip_data` | `IpDataDriver` | HTTPS (`https://api.ipdata.co`) | `IPDATA_TOKEN` | Requires HTTPS |
+| `ip2locationio` | `Ip2LocationIoDriver` | HTTPS (`https://api.ip2location.io`) | `IP2LOCATIONIO_TOKEN` | Requires HTTPS |
+| `geo_plugin` | `GeoPluginDriver` | HTTP (`http://www.geoplugin.net`) | None | Token-free HTTP |
+| `kloudend` | `KloudendDriver` | HTTPS (`https://ipapi.co`) | Optional `KLOUDEND_TOKEN` | HTTPS required with token |
+| `cloudflare` | `CloudflareDriver` | Request headers (`CF-IP*`) | None | Requires trusted proxy peer match |
+| `maxmind` | `MaxMindDriver` | Local `.mmdb` or GeoIP2 HTTPS Web | `MAXMIND_LICENSE_KEY` (and `MAXMIND_WEB_USER_ID` for Web) | Supports `location:update` and shared storage |
+
+## Fallback chains
+
+`LocationManager` tries the primary driver first, then each fallback in order, stopping at the first driver that returns `Ok(Some(position))` with `!position.is_empty()`. Driver misses (`Ok(None)`) and driver errors (`Err(LocationError)`) automatically advance to the next fallback while the shared `total_timeout` budget remains.
+
+The default chain matches PHP: primary `ip_api` with fallbacks `ip2locationio`, `ip_info`, `geo_plugin`, and `maxmind`.
+
+## Cloudflare driver
+
+`CloudflareDriver` reads Cloudflare geolocation headers (`CF-IPCountry`, `CF-IPCity`, `CF-IPLatitude`, `CF-IPLongitude`, `CF-Region`, `CF-Region-Code`, `CF-Postal-Code`, `CF-Timezone`).
+
+By default it fails closed and returns `LocationError::UntrustedProxy` unless:
+
+1. the direct TCP peer matches an entry in `CloudflareConfig::trusted_proxies` (`LOCATION_CLOUDFLARE_TRUSTED_PROXIES`), or
+2. `CloudflareConfig::trust_all_proxies` or `LocationRequest::trusted_proxy` is explicitly enabled.
+
+Headers with repeated `CF-*` keys, CR/LF characters, or `CF-IPCountry` values that are not two ASCII letters (including `XX` and `T1`) return `LocationError::NotFound` so `LocationManager` falls through to the next driver.
+
+## MaxMind driver
+
+`MaxMindDriver` supports two modes:
+
+- **Local `.mmdb` (default):** Reads a user-supplied GeoLite2 or GeoIP2 City (`local_type = "city"`) or Country (`local_type = "country"`) database with the pure-Rust `maxminddb` crate. Checks that `metadata().database_type` matches `local_type`.
+- **GeoIP2 Web Service (`MAXMIND_WEB_ENABLED=true`):** Queries `https://{web_host}/geoip/v2.1/city/{ip}` using HTTP Basic Auth (`MAXMIND_WEB_USER_ID`, `MAXMIND_LICENSE_KEY`).
+
+Both modes apply `normalize_locales`, appending `"en"` automatically when absent.
+
+### Updating and shared storage
+
+`MaxMindDriver` implements `Updatable`. Running `location:update` downloads the `.tar.gz` archive over HTTPS (supporting at most one HTTPS redirect handoff), extracts and validates the single `.mmdb` entry, checks `Reader::verify()` and `database_type`, atomically replaces `MAXMIND_LOCAL_PATH` under an exclusive `.lock` file, and publishes to `MAXMIND_STORAGE_DISK` when configured.
+
+On multi-instance deployments with `MAXMIND_STORAGE_DISK` configured, `LocalMaxMindDatabase` checks the shared disk after `MAXMIND_STORAGE_TTL` (default 1 hour) and refreshes the local copy atomically whenever the remote version changes.
+
+## Custom drivers
+
+Implement `laravel_rust_location_core::Driver` and register it on `LocationConfig::register_driver` (or pass it to `LocationManager::builder()`). See [Cookbook](cookbook.md#custom-driver) for an end-to-end example.

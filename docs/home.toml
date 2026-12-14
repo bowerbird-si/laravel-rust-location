@@ -1,0 +1,84 @@
+tagline = "Rust port of stevebauman/location: IP geolocation with pluggable drivers, fallbacks, MaxMind DB, and testing fakes."
+lead = "Resolves visitor locations in Rust and Laravel for Rust through ten built-in drivers, ordered fallbacks with a shared lookup deadline, pure-Rust MaxMind .mmdb reading, trusted-proxy enforcement, and an in-memory testing fake. Verified against 66 PHP-generated fixtures."
+install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-location laravel-rust-location"
+
+[[feature]]
+title = "Ten built-in drivers"
+text = "Supports ip-api, ip-api Pro, ipinfo, ipinfo Lite, ipdata, ip2location.io, geoPlugin, Kloudend, Cloudflare headers, and MaxMind GeoIP2 (local .mmdb and web service)."
+
+[[feature]]
+title = "Fallbacks and shared deadline"
+text = "Chains primary and fallback drivers in order and bounds the whole lookup with a single total_timeout budget so slow upstreams cannot stall requests."
+
+[[feature]]
+title = "Pure-Rust MaxMind reader"
+text = "Reads user-supplied GeoLite2 or GeoIP2 City and Country .mmdb files via the ISC-licensed maxminddb crate, with locale fallback, shared storage refresh, and atomic location:update installs."
+
+[[feature]]
+title = "SSRF and header-spoofing guards"
+text = "Validates IP literals before URL building, disables lookup redirects, blocks IANA special-purpose dials by default, delegates forwarded headers to Laravel's trusted proxies, and gates Cloudflare headers on trusted peers."
+
+[[feature]]
+title = "No secrets in errors or logs"
+text = "Zeroizes API tokens and license keys on drop and omits credentials from Debug, Display, Serialize, URL redaction, and sanitized HTTP errors."
+
+[[feature]]
+title = "Framework-free core and fake"
+text = "Use laravel-rust-location-core and LocationFake from any async Rust service without importing Laravel, or register LocationServiceProvider in Laravel for Rust."
+
+[[example]]
+title = "Look up a visitor in a route"
+text = "Register LocationServiceProvider and call get_for_request inside any Laravel for Rust handler."
+lang = "rust"
+code = '''
+use laravel::http::Request;
+use laravel_rust_location::get_for_request;
+
+async fn country(request: Request) -> laravel::Result<String> {
+    let Some(position) = get_for_request(&request).await? else {
+        return Ok("Country unavailable".to_owned());
+    };
+    Ok(position.country_code.unwrap_or_else(|| "Unknown".to_owned()))
+}
+'''
+
+[[example]]
+title = "Test routes with testing::fake"
+text = "Install testing::fake with exact or wildcard IP patterns inside APP_ENV=testing."
+lang = "rust"
+code = '''
+use laravel_rust_location::{Position, get, testing};
+
+let handle = testing::fake([(
+    "192.0.2.*",
+    Position::new()
+        .with_country_code("GB")
+        .with_city_name("Exampleford"),
+)])
+.await?;
+
+let pos = get(Some("192.0.2.42")).await?.expect("fake hit");
+assert_eq!(pos.country_code.as_deref(), Some("GB"));
+handle.assert_looked_up("192.0.2.42");
+'''
+
+[[example]]
+title = "Use the core manager directly"
+text = "Chain drivers and set a total timeout in any Rust program without Laravel for Rust."
+lang = "rust"
+code = '''
+use std::time::Duration;
+use laravel_rust_location_core::{
+    IpApiDriver, LocationManager, MaxMindConfig, MaxMindDriver,
+};
+
+let manager = LocationManager::builder()
+    .driver(MaxMindDriver::new(MaxMindConfig::new().with_local_path(db_path)))
+    .fallback(IpApiDriver::default())
+    .total_timeout(Duration::from_secs(5))
+    .build()?;
+
+if let Some(pos) = manager.get(Some("192.0.2.10")).await {
+    println!("{:?} {:?}", pos.country_code, pos.city_name);
+}
+'''
