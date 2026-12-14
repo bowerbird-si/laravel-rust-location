@@ -26,6 +26,10 @@ pub const DEFAULT_HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// Default maximum HTTP JSON response size (1 MiB).
 pub const DEFAULT_MAX_RESPONSE_BYTES: u64 = 1 << 20;
 
+/// Upper bound for a single lookup timeout duration (365 days) so large values never overflow
+/// monotonic clock arithmetic into an unbounded deadline.
+const MAX_DEADLINE_DURATION: Duration = Duration::from_secs(365 * 24 * 3600);
+
 /// Per-lookup execution context carrying the shared deadline budget across fallback drivers.
 #[derive(Debug, Clone, Default)]
 pub struct LookupContext {
@@ -42,9 +46,16 @@ impl LookupContext {
     /// Creates a [`LookupContext`] that expires after `total_timeout`.
     ///
     /// A zero duration expires immediately so drivers are skipped without making network calls.
+    /// Excessively large durations are clamped so clock arithmetic never overflows into an
+    /// unbounded deadline.
     #[must_use]
     pub fn with_timeout(total_timeout: Duration) -> Self {
-        let deadline = Instant::now().checked_add(total_timeout);
+        let clamped = total_timeout.min(MAX_DEADLINE_DURATION);
+        let now = Instant::now();
+        let deadline = now
+            .checked_add(clamped)
+            .or_else(|| now.checked_add(Duration::from_secs(86_400)))
+            .or(Some(now));
         Self { deadline }
     }
 
@@ -117,7 +128,10 @@ impl fmt::Debug for HttpRequest {
 }
 
 /// Outbound HTTP response returned by an [`HttpTransport`].
-#[derive(Debug, Clone)]
+///
+/// [`fmt::Debug`] omits the raw `Location` header value and response body bytes to avoid logging
+/// presigned redirect URLs or provider payloads.
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct HttpResponse {
     /// HTTP status code (for example `200` or `302`).
@@ -126,6 +140,16 @@ pub struct HttpResponse {
     pub location: Option<String>,
     /// Bounded response body bytes.
     pub body: Bytes,
+}
+
+impl fmt::Debug for HttpResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpResponse")
+            .field("status", &self.status)
+            .field("has_location", &self.location.is_some())
+            .field("body_len", &self.body.len())
+            .finish()
+    }
 }
 
 impl HttpResponse {
@@ -151,6 +175,10 @@ impl HttpResponse {
 }
 
 /// Pluggable async HTTP transport (Rust equivalent of PHP's `HttpDriver::resolveHttpBy`).
+///
+/// Implementations are responsible for enforcing [`HttpRequest::max_response_bytes`] while
+/// streaming the response body; [`HttpConfig`] also verifies the returned [`HttpResponse::body`]
+/// length before parsing JSON or archives.
 pub trait HttpTransport: Send + Sync {
     /// Executes a single HTTP GET request without automatically following redirects.
     fn get<'a>(&'a self, req: HttpRequest) -> BoxFuture<'a, Result<HttpResponse, LocationError>>;
@@ -246,18 +274,22 @@ impl HttpConfig {
     }
 
     pub(crate) fn effective_timeouts(&self, ctx: &LookupContext) -> Option<(Duration, Duration)> {
-        let base_timeout = if self.timeout.is_zero() {
-            DEFAULT_HTTP_TIMEOUT
+        let remaining = ctx.remaining();
+        if let Some(rem) = remaining
+            && rem.is_zero()
+        {
+            return None;
+        }
+        let timeout = if self.timeout.is_zero() {
+            remaining.unwrap_or(DEFAULT_HTTP_TIMEOUT)
         } else {
-            self.timeout
+            ctx.cap_duration(self.timeout)?
         };
-        let base_connect = if self.connect_timeout.is_zero() {
-            DEFAULT_HTTP_CONNECT_TIMEOUT
+        let connect = if self.connect_timeout.is_zero() {
+            remaining.unwrap_or(DEFAULT_HTTP_CONNECT_TIMEOUT).min(timeout)
         } else {
-            self.connect_timeout
+            ctx.cap_duration(self.connect_timeout)?.min(timeout)
         };
-        let timeout = ctx.cap_duration(base_timeout)?;
-        let connect = ctx.cap_duration(base_connect)?.min(timeout);
         Some((timeout, connect))
     }
 
@@ -296,13 +328,17 @@ impl HttpConfig {
             allow_private_targets: self.allow_private_targets,
             driver,
         };
-        if let Some(transport) = &self.transport {
+        let resp = if let Some(transport) = &self.transport {
             tokio::time::timeout(timeout, transport.get(req))
                 .await
-                .map_err(|_| LocationError::Timeout { operation: "request" })?
+                .map_err(|_| LocationError::Timeout { operation: "request" })??
         } else {
-            ReqwestTransport::default().get(req).await
+            ReqwestTransport::default().get(req).await?
+        };
+        if (resp.body.len() as u64) > max_bytes {
+            return Err(LocationError::ResponseTooLarge { limit: max_bytes });
         }
+        Ok(resp)
     }
 
     pub(crate) async fn get_json(

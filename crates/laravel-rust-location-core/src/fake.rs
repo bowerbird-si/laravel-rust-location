@@ -51,26 +51,21 @@ pub struct LocationFake {
 }
 
 impl LocationFake {
-    /// Builds a [`LocationFake`] from pattern/position pairs, sorting exact patterns before
-    /// wildcard patterns (then lexically). Use [`Self::ordered`] to preserve exact insertion order.
+    /// Builds a [`LocationFake`] from pattern/position pairs evaluated in exact insertion order,
+    /// matching PHP's `LocationFake` (the first matching rule wins).
     #[must_use]
     pub fn new<I, K>(responses: I) -> Self
     where
         I: IntoIterator<Item = (K, Position)>,
         K: Into<String>,
     {
-        let mut rules: Vec<FakeRule> = responses
+        let rules: Vec<FakeRule> = responses
             .into_iter()
             .map(|(pattern, position)| FakeRule {
                 pattern: pattern.into(),
                 position,
             })
             .collect();
-        rules.sort_by(|a, b| {
-            let left_wc = a.pattern.contains('*');
-            let right_wc = b.pattern.contains('*');
-            left_wc.cmp(&right_wc).then_with(|| a.pattern.cmp(&b.pattern))
-        });
         Self::ordered(rules)
     }
 
@@ -101,26 +96,24 @@ impl LocationFake {
 
     /// Resolves `ip` against the configured fake rules (PHP: `LocationFake::get`).
     ///
-    /// Empty or `None` IPs default to `"127.0.0.1"`. Every call is recorded in [`Self::lookups`],
-    /// including unmatched requests.
+    /// `None` defaults to `"127.0.0.1"` while `Some("")` matches as an empty string, matching PHP's
+    /// `$ip ??= '127.0.0.1'`. Every call is recorded in [`Self::lookups`], including unmatched
+    /// requests.
     #[must_use]
     pub fn get(&self, ip: Option<&str>) -> Option<Position> {
-        let req = match ip {
-            Some(addr) if !addr.is_empty() => LocationRequest::for_ip(addr),
-            _ => LocationRequest::new(),
-        };
-        self.lookup(&req)
+        let effective = ip.unwrap_or("127.0.0.1");
+        self.lookup_ip(effective)
     }
 
     /// Resolves `req` against the configured fake rules.
     #[must_use]
     pub fn lookup(&self, req: &LocationRequest) -> Option<Position> {
-        let ip = req
-            .ip
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("127.0.0.1")
-            .to_owned();
+        let effective = req.ip.as_deref().unwrap_or("127.0.0.1");
+        self.lookup_ip(effective)
+    }
+
+    fn lookup_ip(&self, ip: &str) -> Option<Position> {
+        let ip = ip.to_owned();
         if let Ok(mut guard) = self.inner.lookups.lock() {
             guard.push(ip.clone());
         }

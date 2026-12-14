@@ -56,32 +56,38 @@ impl Position {
     /// Hydrates a [`Position`] from a JSON attribute map (PHP: `Position::make(array $attributes = [])`).
     ///
     /// Both `camelCase` (`countryCode`) and `snake_case` (`country_code`) keys are accepted;
-    /// `camelCase` wins when both exist. Unknown keys are ignored, and empty strings or nulls
-    /// remain unset (`None`).
+    /// entries are applied in insertion order so later aliases overwrite earlier ones, matching
+    /// PHP. Unknown keys are ignored, and empty strings or nulls remain unset (`None`).
     #[must_use]
     pub fn make(attrs: &Map<String, Value>) -> Self {
-        Self {
-            ip: attr_string(attrs, "ip", "ip"),
-            driver: attr_string(attrs, "driver", "driver"),
-            country_name: attr_string(attrs, "countryName", "country_name"),
-            currency_code: attr_string(attrs, "currencyCode", "currency_code"),
-            country_code: attr_string(attrs, "countryCode", "country_code"),
-            region_code: attr_string(attrs, "regionCode", "region_code"),
-            region_name: attr_string(attrs, "regionName", "region_name"),
-            city_name: attr_string(attrs, "cityName", "city_name"),
-            zip_code: attr_string(attrs, "zipCode", "zip_code"),
-            iso_code: attr_string(attrs, "isoCode", "iso_code"),
-            postal_code: attr_string(attrs, "postalCode", "postal_code"),
-            latitude: attr_string(attrs, "latitude", "latitude"),
-            longitude: attr_string(attrs, "longitude", "longitude"),
-            metro_code: attr_string(attrs, "metroCode", "metro_code"),
-            area_code: attr_string(attrs, "areaCode", "area_code"),
-            timezone: attr_string(attrs, "timezone", "timezone"),
+        let mut pos = Self::new();
+        for (key, value) in attrs {
+            let parsed = value_to_position_string(Some(value));
+            match to_camel_ascii(key).as_str() {
+                "ip" => pos.ip = parsed,
+                "driver" => pos.driver = parsed,
+                "countryName" => pos.country_name = parsed,
+                "currencyCode" => pos.currency_code = parsed,
+                "countryCode" => pos.country_code = parsed,
+                "regionCode" => pos.region_code = parsed,
+                "regionName" => pos.region_name = parsed,
+                "cityName" => pos.city_name = parsed,
+                "zipCode" => pos.zip_code = parsed,
+                "isoCode" => pos.iso_code = parsed,
+                "postalCode" => pos.postal_code = parsed,
+                "latitude" => pos.latitude = parsed,
+                "longitude" => pos.longitude = parsed,
+                "metroCode" => pos.metro_code = parsed,
+                "areaCode" => pos.area_code = parsed,
+                "timezone" => pos.timezone = parsed,
+                _ => {}
+            }
         }
+        pos
     }
 
-    /// Returns `true` when every location field is unset or empty, ignoring `ip` and `driver`
-    /// (PHP: `Position::isEmpty()`).
+    /// Returns `true` when every location field is unset, empty, or `"0"`, ignoring `ip` and
+    /// `driver` (PHP: `Position::isEmpty()`, which uses PHP's `array_filter`).
     #[must_use]
     pub fn is_empty(&self) -> bool {
         [
@@ -101,38 +107,44 @@ impl Position {
             self.timezone.as_deref(),
         ]
         .into_iter()
-        .all(|field| field.unwrap_or("").is_empty())
+        .all(|field| matches!(field, None | Some("" | "0")))
     }
 
-    /// Serializes this position to a PHP-compatible camelCase map with `null` for unset fields
-    /// (PHP: `Position::toArray()`).
+    /// Serializes this position to a PHP-compatible camelCase map (PHP: `Position::toArray()`).
+    ///
+    /// Nullable location fields emit JSON `null` when unset; `ip` and `driver` are omitted when
+    /// unset, matching PHP's uninitialized typed properties in `get_object_vars($this)`.
     #[must_use]
     pub fn to_php_map(&self) -> Map<String, Value> {
         let mut map = Map::with_capacity(16);
-        let pairs: [(&str, Option<&str>); 16] = [
-            ("areaCode", self.area_code.as_deref()),
-            ("cityName", self.city_name.as_deref()),
-            ("countryCode", self.country_code.as_deref()),
-            ("countryName", self.country_name.as_deref()),
-            ("currencyCode", self.currency_code.as_deref()),
-            ("driver", self.driver.as_deref()),
-            ("ip", self.ip.as_deref()),
-            ("isoCode", self.iso_code.as_deref()),
-            ("latitude", self.latitude.as_deref()),
-            ("longitude", self.longitude.as_deref()),
-            ("metroCode", self.metro_code.as_deref()),
-            ("postalCode", self.postal_code.as_deref()),
-            ("regionCode", self.region_code.as_deref()),
-            ("regionName", self.region_name.as_deref()),
-            ("timezone", self.timezone.as_deref()),
-            ("zipCode", self.zip_code.as_deref()),
+        let pairs: [(&str, Option<&str>, bool); 16] = [
+            ("areaCode", self.area_code.as_deref(), false),
+            ("cityName", self.city_name.as_deref(), false),
+            ("countryCode", self.country_code.as_deref(), false),
+            ("countryName", self.country_name.as_deref(), false),
+            ("currencyCode", self.currency_code.as_deref(), false),
+            ("driver", self.driver.as_deref(), true),
+            ("ip", self.ip.as_deref(), true),
+            ("isoCode", self.iso_code.as_deref(), false),
+            ("latitude", self.latitude.as_deref(), false),
+            ("longitude", self.longitude.as_deref(), false),
+            ("metroCode", self.metro_code.as_deref(), false),
+            ("postalCode", self.postal_code.as_deref(), false),
+            ("regionCode", self.region_code.as_deref(), false),
+            ("regionName", self.region_name.as_deref(), false),
+            ("timezone", self.timezone.as_deref(), false),
+            ("zipCode", self.zip_code.as_deref(), false),
         ];
-        for (key, value) in pairs {
-            let json_val = match value {
-                Some(s) if !s.is_empty() => Value::String(s.to_owned()),
-                _ => Value::Null,
-            };
-            map.insert(key.to_owned(), json_val);
+        for (key, value, omit_when_unset) in pairs {
+            match value {
+                Some(s) if !s.is_empty() => {
+                    map.insert(key.to_owned(), Value::String(s.to_owned()));
+                }
+                _ if omit_when_unset => {}
+                _ => {
+                    map.insert(key.to_owned(), Value::Null);
+                }
+            }
         }
         map
     }
@@ -274,7 +286,25 @@ pub(crate) fn format_f64(value: f64) -> Option<String> {
     non_empty(s)
 }
 
-fn attr_string(attrs: &Map<String, Value>, camel: &str, snake: &str) -> Option<String> {
-    let val = attrs.get(camel).or_else(|| attrs.get(snake));
-    value_to_position_string(val)
+fn to_camel_ascii(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut upper_next = false;
+    for ch in raw.chars() {
+        if ch == '_' || ch == '-' || ch == ' ' {
+            if !out.is_empty() {
+                upper_next = true;
+            }
+            continue;
+        }
+        if out.is_empty() {
+            out.push(ch.to_ascii_lowercase());
+            upper_next = false;
+        } else if upper_next {
+            out.push(ch.to_ascii_uppercase());
+            upper_next = false;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }

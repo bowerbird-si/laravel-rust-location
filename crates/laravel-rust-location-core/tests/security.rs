@@ -287,18 +287,52 @@ fn secret_redaction_across_debug_display_json_and_urls() {
     assert!(!format!("{secret_str}").contains(secret));
     assert!(!serde_json::to_string(&secret_str).expect("json").contains(secret));
 
-    let driver_cfg = HttpDriverConfig::new().with_token(secret);
-    assert!(!format!("{driver_cfg:?}").contains(secret));
-    assert!(!serde_json::to_string(&driver_cfg).expect("json").contains(secret));
+    let driver_cfg = HttpDriverConfig::new()
+        .with_base_url("https://geo.example.test/path-secret-aaa?sig=query-secret-bbb")
+        .with_token(secret);
+    let driver_dbg = format!("{driver_cfg:?}");
+    let driver_json = serde_json::to_string(&driver_cfg).expect("json");
+    for needle in [secret, "path-secret-aaa", "query-secret-bbb"] {
+        assert!(!driver_dbg.contains(needle), "Debug leaked {needle}");
+        assert!(!driver_json.contains(needle), "Serialize leaked {needle}");
+    }
 
     let driver = IpApiProDriver::new(driver_cfg);
     assert!(!format!("{driver:?}").contains(secret));
 
     let mm_cfg = MaxMindConfig::new()
         .with_license_key(secret)
-        .with_web_user_id("acct-secret-id");
-    assert!(!format!("{mm_cfg:?}").contains(secret));
-    assert!(!format!("{mm_cfg:?}").contains("acct-secret-id"));
+        .with_web_user_id("acct-secret-id")
+        .with_web_host("user:host-secret-ccc@geoip.example.test/path-secret-ddd?q=1")
+        .with_web_base_url("https://geoip.example.test/web-path-eee?sig=web-query-fff")
+        .with_download_url("https://download.example.test/dl-path-ggg?sig=dl-query-hhh&license_key={key}");
+    let mm_dbg = format!("{mm_cfg:?}");
+    for needle in [
+        secret,
+        "acct-secret-id",
+        "host-secret-ccc",
+        "path-secret-ddd",
+        "web-path-eee",
+        "web-query-fff",
+        "dl-path-ggg",
+        "dl-query-hhh",
+    ] {
+        assert!(!mm_dbg.contains(needle), "MaxMindConfig Debug leaked {needle}");
+    }
+
+    // LocationRequest and HttpResponse Debug omit raw header values, Location headers, and bodies.
+    let req_with_auth = LocationRequest::for_ip("192.0.2.10").with_header(
+        HeaderName::from_static("authorization"),
+        HeaderValue::from_static("Bearer header-secret-iii"),
+    );
+    assert!(!format!("{req_with_auth:?}").contains("header-secret-iii"));
+    let resp_with_presigned = HttpResponse::redirect(
+        302,
+        "https://cdn.example.test/presigned?X-Amz-Signature=presigned-secret-jjj",
+    );
+    assert!(!format!("{resp_with_presigned:?}").contains("presigned-secret-jjj"));
+    let resp_with_body = HttpResponse::new(200, "raw-body-secret-kkk");
+    assert!(!format!("{resp_with_body:?}").contains("raw-body-secret-kkk"));
 
     let manager = LocationManager::builder()
         .driver(driver)
@@ -391,6 +425,28 @@ async fn cloudflare_trusted_proxy_and_header_hardening() {
         parse_trusted_proxies(["not-a-cidr"]),
         Err(LocationError::InvalidConfig { .. })
     ));
+
+    // IPv4-mapped IPv6 CIDR is normalized to IPv4 and matches both IPv4 and mapped IPv6 peers.
+    let (mapped_prefixes, _) = parse_trusted_proxies(["::ffff:192.0.2.0/120"]).expect("parse mapped CIDR");
+    let mapped_driver = CloudflareDriver::new(CloudflareConfig::new().with_trusted_proxies(mapped_prefixes));
+    let v4_peer = base_req.clone().with_peer_addr("192.0.2.5:443");
+    assert!(
+        mapped_driver
+            .lookup(&LookupContext::new(), &v4_peer)
+            .await
+            .is_ok()
+    );
+    let v6_mapped_peer = base_req.with_peer_addr("[::ffff:192.0.2.5]:443");
+    assert!(
+        mapped_driver
+            .lookup(&LookupContext::new(), &v6_mapped_peer)
+            .await
+            .is_ok()
+    );
+    assert!(matches!(
+        parse_trusted_proxies(["::ffff:192.0.2.0/64"]),
+        Err(LocationError::InvalidConfig { .. })
+    ));
 }
 
 #[tokio::test]
@@ -399,7 +455,7 @@ async fn reqwest_transport_blocks_loopback_redirects_oversized_and_timeouts() {
     let addr = listener.local_addr().expect("local addr");
 
     let server = tokio::spawn(async move {
-        for _ in 0..4 {
+        for _ in 0..6 {
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;
             };
@@ -419,6 +475,16 @@ async fn reqwest_transport_blocks_loopback_redirects_oversized_and_timeouts() {
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
                         body.len(),
                         body
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                } else if req.starts_with("GET /chunked/") {
+                    let chunk = "b".repeat(400);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{}\r\n{:x}\r\n{}\r\n0\r\n\r\n",
+                        chunk.len(),
+                        chunk,
+                        chunk.len(),
+                        chunk
                     );
                     let _ = socket.write_all(resp.as_bytes()).await;
                 } else if req.starts_with("GET /slow/") {
@@ -491,7 +557,23 @@ async fn reqwest_transport_blocks_loopback_redirects_oversized_and_timeouts() {
         .expect_err("oversized body must fail");
     assert_eq!(err, LocationError::ResponseTooLarge { limit: 512 });
 
-    // 5. Slow upstream hits timeout promptly.
+    // 5. Streamed chunked response without Content-Length exceeding cap returns ResponseTooLarge.
+    let chunked_driver = IpApiDriver::new(
+        HttpDriverConfig::new()
+            .with_base_url(format!("http://{addr}/chunked"))
+            .with_http(
+                HttpConfig::default()
+                    .with_allow_private_targets(true)
+                    .with_max_response_bytes(512),
+            ),
+    );
+    let err = chunked_driver
+        .lookup(&LookupContext::new(), &LocationRequest::for_ip("192.0.2.10"))
+        .await
+        .expect_err("chunked overflow must fail");
+    assert_eq!(err, LocationError::ResponseTooLarge { limit: 512 });
+
+    // 6. Slow upstream hits timeout promptly.
     let slow_driver = IpApiDriver::new(
         HttpDriverConfig::new()
             .with_base_url(format!("http://{addr}/slow"))
@@ -507,27 +589,57 @@ async fn reqwest_transport_blocks_loopback_redirects_oversized_and_timeouts() {
         .expect_err("slow server must time out");
     assert!(matches!(err, LocationError::Timeout { .. }));
 
+    // 7. Stalled TLS handshake times out promptly and does not hang.
+    let tls_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind tls");
+    let tls_addr = tls_listener.local_addr().expect("tls addr");
+    let tls_server = tokio::spawn(async move {
+        if let Ok((_sock, _)) = tls_listener.accept().await {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+    let tls_driver = IpInfoDriver::new(
+        HttpDriverConfig::new()
+            .with_base_url(format!("https://{tls_addr}"))
+            .with_http(
+                HttpConfig::default()
+                    .with_allow_private_targets(true)
+                    .with_connect_timeout(Duration::from_millis(120))
+                    .with_timeout(Duration::from_millis(150)),
+            ),
+    );
+    let err = tls_driver
+        .lookup(&LookupContext::new(), &LocationRequest::for_ip("192.0.2.10"))
+        .await
+        .expect_err("stalled TLS handshake must time out");
+    assert!(matches!(err, LocationError::Timeout { .. }));
+
+    tls_server.abort();
     server.abort();
 }
 
 #[tokio::test]
 async fn maxmind_web_auth_redaction_and_local_type_validation() {
     let seen_auth = Arc::new(Mutex::new(None::<(String, String)>));
+    let seen_url = Arc::new(Mutex::new(None::<String>));
     let seen_auth_clone = Arc::clone(&seen_auth);
+    let seen_url_clone = Arc::clone(&seen_url);
     let transport = Arc::new(FnTransport(move |req: HttpRequest| {
+        *seen_url_clone.lock().expect("lock url") = Some(req.url.to_string());
         if let Some((u, p)) = req.basic_auth {
             *seen_auth_clone.lock().expect("lock auth") =
                 Some((u.expose().to_owned(), p.expose().to_owned()));
         }
         Ok(HttpResponse::new(
             200,
-            r#"{"country":{"iso_code":"GB","names":{"en":"United Kingdom"}},"city":{"names":{"en":"Webville"}}}"#,
+            r#"{"country":{"iso_code":"GB","names":{"de":"Vereinigtes Koenigreich","en":"United Kingdom"}},"city":{"names":{"en":"Webville"}}}"#,
         ))
     }));
 
     let driver = MaxMindDriver::new(
         MaxMindConfig::new()
             .with_web_enabled(true)
+            .with_web_host("custom-geoip.example.test:8443")
+            .with_locales(vec!["de".to_owned()])
             .with_web_user_id("acct-42")
             .with_license_key("mm-secret-key")
             .with_http(HttpConfig::default().with_transport(transport)),
@@ -537,11 +649,35 @@ async fn maxmind_web_auth_redaction_and_local_type_validation() {
         .await
         .expect("web lookup")
         .expect("pos");
+    assert_eq!(pos.country_name.as_deref(), Some("Vereinigtes Koenigreich"));
     assert_eq!(pos.city_name.as_deref(), Some("Webville"));
+    assert_eq!(
+        *seen_url.lock().expect("lock url"),
+        Some("https://custom-geoip.example.test:8443/geoip/v2.1/city/192.0.2.10".to_owned())
+    );
     assert_eq!(
         *seen_auth.lock().expect("lock"),
         Some(("acct-42".to_owned(), "mm-secret-key".to_owned()))
     );
+
+    // Missing MaxMind web credentials must fail before contacting the transport.
+    let called = Arc::new(AtomicUsize::new(0));
+    let called_clone = Arc::clone(&called);
+    let no_call_transport = Arc::new(FnTransport(move |_req: HttpRequest| {
+        called_clone.fetch_add(1, Ordering::SeqCst);
+        Ok(HttpResponse::new(200, "{}"))
+    }));
+    let missing_creds = MaxMindDriver::new(
+        MaxMindConfig::new()
+            .with_web_enabled(true)
+            .with_http(HttpConfig::default().with_transport(no_call_transport)),
+    );
+    let err = missing_creds
+        .lookup(&LookupContext::new(), &LocationRequest::for_ip("192.0.2.10"))
+        .await
+        .expect_err("missing web credentials must fail");
+    assert!(matches!(err, LocationError::InvalidConfig { .. }));
+    assert_eq!(called.load(Ordering::SeqCst), 0);
 
     // Local type validation: opening a Country database with LocalType::City must fail.
     let dir = tempfile::tempdir().expect("tempdir");
@@ -711,6 +847,52 @@ fn archive_extraction_rejects_unsafe_tar_archives() {
         extract_mmdb_archive(&trailing_gz, 10 << 20),
         Err(LocationError::ArchiveInvalid { .. })
     ));
+
+    // 5. Concatenated second gzip member rejected.
+    let valid_gz = common::build_tar_gz(&[("dir/city.mmdb", &valid_mmdb)]);
+    let mut multi_member = valid_gz.clone();
+    multi_member.extend_from_slice(&common::gzip_bytes(b"extra-member-payload"));
+    assert!(matches!(
+        extract_mmdb_archive(&multi_member, 10 << 20),
+        Err(LocationError::ArchiveInvalid { .. })
+    ));
+
+    // 6. Arbitrary trailing suffix after gzip trailer rejected.
+    let mut suffix_gz = valid_gz;
+    suffix_gz.extend_from_slice(b"trailing-compressed-suffix");
+    assert!(matches!(
+        extract_mmdb_archive(&suffix_gz, 10 << 20),
+        Err(LocationError::ArchiveInvalid { .. })
+    ));
+
+    // 7. Absolute root directory entry `/` rejected.
+    let mut tar_abs_dir = Vec::new();
+    {
+        let mut builder = tar::Builder::new(&mut tar_abs_dir);
+        let mut dir_hdr = tar::Header::new_gnu();
+        dir_hdr.set_entry_type(tar::EntryType::Directory);
+        dir_hdr.set_size(0);
+        dir_hdr.set_mode(0o755);
+        dir_hdr.as_gnu_mut().expect("gnu").name[0] = b'/';
+        dir_hdr.set_cksum();
+        builder
+            .append(&dir_hdr, std::io::empty())
+            .expect("append root dir");
+        let mut file_hdr = tar::Header::new_gnu();
+        file_hdr.set_size(valid_mmdb.len() as u64);
+        file_hdr.set_mode(0o644);
+        file_hdr.set_entry_type(tar::EntryType::Regular);
+        file_hdr.set_cksum();
+        builder
+            .append_data(&mut file_hdr, "dir/city.mmdb", valid_mmdb.as_slice())
+            .expect("append mmdb");
+        builder.finish().expect("finish tar");
+    }
+    let abs_dir_gz = common::gzip_bytes(&tar_abs_dir);
+    assert!(matches!(
+        extract_mmdb_archive(&abs_dir_gz, 10 << 20),
+        Err(LocationError::ArchiveInvalid { .. })
+    ));
 }
 
 #[cfg(unix)]
@@ -806,4 +988,439 @@ async fn manager_set_driver_update_and_fake_forwarding() {
     let mut attrs = Map::new();
     attrs.insert("ip".to_owned(), Value::String("192.0.2.1".to_owned()));
     assert!(Position::make(&attrs).is_empty());
+}
+
+struct DelayedDisk {
+    data: Bytes,
+    delay: Duration,
+    reads: AtomicUsize,
+}
+
+impl StorageDisk for DelayedDisk {
+    fn last_modified<'a>(
+        &'a self,
+        _path: &'a str,
+    ) -> BoxFuture<'a, Result<Option<SystemTime>, LocationError>> {
+        let delay = self.delay;
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            Ok(Some(SystemTime::now()))
+        })
+    }
+
+    fn read<'a>(&'a self, _path: &'a str, _max_bytes: u64) -> BoxFuture<'a, Result<Bytes, LocationError>> {
+        let delay = self.delay;
+        let data = self.data.clone();
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            tokio::time::sleep(delay).await;
+            Ok(data)
+        })
+    }
+
+    fn write<'a>(&'a self, _path: &'a str, _contents: Bytes) -> BoxFuture<'a, Result<(), LocationError>> {
+        Box::pin(async move { Ok(()) })
+    }
+}
+
+struct StalledDisk;
+
+impl StorageDisk for StalledDisk {
+    fn last_modified<'a>(
+        &'a self,
+        _path: &'a str,
+    ) -> BoxFuture<'a, Result<Option<SystemTime>, LocationError>> {
+        Box::pin(async move { std::future::pending().await })
+    }
+
+    fn read<'a>(&'a self, _path: &'a str, _max_bytes: u64) -> BoxFuture<'a, Result<Bytes, LocationError>> {
+        Box::pin(async move { std::future::pending().await })
+    }
+
+    fn write<'a>(&'a self, _path: &'a str, _contents: Bytes) -> BoxFuture<'a, Result<(), LocationError>> {
+        Box::pin(async move { std::future::pending().await })
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn maxmind_concurrent_cold_cache_single_thread_and_stalled_storage() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let local_path = dir.path().join("GeoLite2-City.mmdb");
+    let disk = Arc::new(DelayedDisk {
+        data: Bytes::from(synthetic_city_mmdb()),
+        delay: Duration::from_millis(25),
+        reads: AtomicUsize::new(0),
+    });
+
+    let driver = MaxMindDriver::new(
+        MaxMindConfig::new()
+            .with_local_path(&local_path)
+            .with_storage_disk(Arc::clone(&disk) as Arc<dyn StorageDisk>)
+            .with_storage_ttl(Duration::from_secs(60)),
+    );
+    let mgr = LocationManager::builder()
+        .driver(driver)
+        .total_timeout(Duration::from_secs(2))
+        .build()
+        .expect("build manager");
+
+    // Two overlapping cold-cache lookups on a single-worker executor must not deadlock.
+    let (res_a, res_b) = tokio::time::timeout(Duration::from_secs(1), async {
+        tokio::join!(mgr.get(Some("192.0.2.10")), mgr.get(Some("192.0.2.20")))
+    })
+    .await
+    .expect("concurrent cold-cache lookups must not deadlock");
+    assert_eq!(res_a.expect("pos a").city_name.as_deref(), Some("Exampleford"));
+    assert_eq!(res_b.expect("pos b").city_name.as_deref(), Some("Exampleford"));
+    assert_eq!(disk.reads.load(Ordering::SeqCst), 1);
+
+    // Cold-cache lookup against stalled storage must respect total_timeout.
+    let cold_path = dir.path().join("cold/GeoLite2-City.mmdb");
+    let stalled_cold = LocationManager::builder()
+        .driver(MaxMindDriver::new(
+            MaxMindConfig::new()
+                .with_local_path(&cold_path)
+                .with_storage_disk(Arc::new(StalledDisk))
+                .with_storage_ttl(Duration::from_millis(1)),
+        ))
+        .total_timeout(Duration::from_millis(80))
+        .build()
+        .expect("build cold manager");
+    let start = std::time::Instant::now();
+    assert!(stalled_cold.get(Some("192.0.2.10")).await.is_none());
+    assert!(
+        start.elapsed() < Duration::from_millis(400),
+        "cold stalled storage exceeded total_timeout: {:?}",
+        start.elapsed()
+    );
+
+    // Warm stale local DB against stalled storage must time out refresh early and serve stale DB.
+    let warm_path = dir.path().join("warm/GeoLite2-City.mmdb");
+    fs::create_dir_all(warm_path.parent().expect("parent")).expect("mkdir");
+    fs::write(&warm_path, synthetic_city_mmdb()).expect("seed warm db");
+    let stalled_warm = LocationManager::builder()
+        .driver(MaxMindDriver::new(
+            MaxMindConfig::new()
+                .with_local_path(&warm_path)
+                .with_storage_disk(Arc::new(StalledDisk))
+                .with_storage_ttl(Duration::from_millis(1)),
+        ))
+        .total_timeout(Duration::from_millis(120))
+        .build()
+        .expect("build warm manager");
+    let start = std::time::Instant::now();
+    let pos = stalled_warm
+        .get(Some("192.0.2.10"))
+        .await
+        .expect("stale warm DB must still be served when shared storage stalls");
+    assert_eq!(pos.city_name.as_deref(), Some("Exampleford"));
+    assert!(
+        start.elapsed() < Duration::from_millis(400),
+        "warm stalled storage exceeded total_timeout: {:?}",
+        start.elapsed()
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn maxmind_preserves_existing_parent_permissions_and_basename_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let shared_parent = dir.path().join("shared_parent");
+    fs::create_dir(&shared_parent).expect("mkdir");
+    fs::set_permissions(&shared_parent, fs::Permissions::from_mode(0o755)).expect("chmod 755");
+
+    // 1. Installing directly into an existing 0755 directory preserves 0755.
+    let db_in_existing = shared_parent.join("GeoLite2-City.mmdb");
+    let cache = LocalMaxMindDatabase::from_config(&MaxMindConfig::new().with_local_path(&db_in_existing));
+    cache
+        .install_bytes(Bytes::from(synthetic_city_mmdb()))
+        .await
+        .expect("install into existing dir");
+    let mode_after = fs::metadata(&shared_parent).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(
+        mode_after, 0o755,
+        "existing parent directory permissions must not be changed"
+    );
+
+    // 2. Installing into a new nested child sets private permissions on the new child only.
+    let nested_dir = shared_parent.join("owned_child");
+    let db_in_nested = nested_dir.join("GeoLite2-City.mmdb");
+    let nested_cache =
+        LocalMaxMindDatabase::from_config(&MaxMindConfig::new().with_local_path(&db_in_nested));
+    nested_cache
+        .install_bytes(Bytes::from(synthetic_city_mmdb()))
+        .await
+        .expect("install into new nested dir");
+    let parent_mode = fs::metadata(&shared_parent).expect("meta").permissions().mode() & 0o777;
+    let child_mode = fs::metadata(&nested_dir).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(
+        parent_mode, 0o755,
+        "existing ancestor permissions must stay intact"
+    );
+    assert_eq!(
+        child_mode & 0o077,
+        0,
+        "newly created child directory must be private (0700)"
+    );
+
+    // 3. Basename-only path resolves directory() to "." and preserves an existing "." parent's mode.
+    let basename_cache =
+        LocalMaxMindDatabase::from_config(&MaxMindConfig::new().with_local_path("GeoLite2-City.mmdb"));
+    assert_eq!(basename_cache.directory(), std::path::Path::new("."));
+    let dot_path = shared_parent.join(".").join("dot-db.mmdb");
+    let dot_cache = LocalMaxMindDatabase::from_config(&MaxMindConfig::new().with_local_path(&dot_path));
+    dot_cache
+        .install_bytes(Bytes::from(synthetic_city_mmdb()))
+        .await
+        .expect("install with dot parent");
+    let dot_mode = fs::metadata(&shared_parent).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(dot_mode, 0o755, "dot parent permissions must remain untouched");
+}
+
+#[tokio::test]
+async fn maxmind_redirect_non_utf8_and_key_in_authority_rejected_before_transport() {
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    // 1. Redirect carrying non-UTF-8 octets and a percent-encoded license key is rejected before follow-up.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_clone = Arc::clone(&calls);
+    let transport = Arc::new(FnTransport(move |_req: HttpRequest| {
+        calls_clone.fetch_add(1, Ordering::SeqCst);
+        Ok(HttpResponse::redirect(
+            302,
+            "https://cdn.example.test/%ff/%73%65%63%72%65%74-dl-key/archive.tar.gz",
+        ))
+    }));
+    let driver = MaxMindDriver::new(
+        MaxMindConfig::new()
+            .with_local_path(dir.path().join("nonutf8.mmdb"))
+            .with_license_key("secret-dl-key")
+            .with_http(HttpConfig::default().with_transport(transport)),
+    );
+    let err = driver
+        .update()
+        .await
+        .expect_err("non-UTF-8 redirect carrying percent-encoded key must fail");
+    assert!(matches!(err, LocationError::UnsafeUrl { .. }));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "follow-up request must never be sent"
+    );
+
+    // 2. `{key}` in host or userinfo is rejected before the transport receives any request.
+    for bad_template in [
+        "https://{key}.example.test/archive.tar.gz",
+        "https://user:{key}@example.test/archive.tar.gz",
+    ] {
+        let authority_calls = Arc::new(AtomicUsize::new(0));
+        let authority_calls_clone = Arc::clone(&authority_calls);
+        let noop_transport = Arc::new(FnTransport(move |_req: HttpRequest| {
+            authority_calls_clone.fetch_add(1, Ordering::SeqCst);
+            Ok(HttpResponse::new(200, ""))
+        }));
+        let bad_driver = MaxMindDriver::new(
+            MaxMindConfig::new()
+                .with_local_path(dir.path().join("bad-authority.mmdb"))
+                .with_download_url(bad_template)
+                .with_license_key("secret-dl-key")
+                .with_http(HttpConfig::default().with_transport(noop_transport)),
+        );
+        let err = bad_driver
+            .update()
+            .await
+            .expect_err("key in authority must be rejected");
+        assert!(
+            matches!(err, LocationError::UnsafeUrl { .. }),
+            "template={bad_template}"
+        );
+        assert_eq!(
+            authority_calls.load(Ordering::SeqCst),
+            0,
+            "transport must not receive authority-template request"
+        );
+    }
+
+    // 3. Country mode without explicit download_url fails fast before contacting the transport.
+    let country_calls = Arc::new(AtomicUsize::new(0));
+    let country_calls_clone = Arc::clone(&country_calls);
+    let country_transport = Arc::new(FnTransport(move |_req: HttpRequest| {
+        country_calls_clone.fetch_add(1, Ordering::SeqCst);
+        Ok(HttpResponse::new(200, ""))
+    }));
+    let country_driver = MaxMindDriver::new(
+        MaxMindConfig::new()
+            .with_local_type(MaxMindLocalType::Country)
+            .with_local_path(dir.path().join("GeoLite2-Country.mmdb"))
+            .with_license_key("secret-dl-key")
+            .with_http(HttpConfig::default().with_transport(country_transport)),
+    );
+    let err = country_driver
+        .update()
+        .await
+        .expect_err("country mode without download_url must fail");
+    assert!(matches!(err, LocationError::InvalidConfig { .. }));
+    assert_eq!(country_calls.load(Ordering::SeqCst), 0);
+}
+
+struct SlowCustomDriver(Duration);
+
+impl Driver for SlowCustomDriver {
+    fn name(&self) -> &str {
+        "slow_custom"
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        _ctx: &'a LookupContext,
+        _req: &'a LocationRequest,
+    ) -> BoxFuture<'a, Result<Option<Position>, LocationError>> {
+        let sleep_dur = self.0;
+        Box::pin(async move {
+            tokio::time::sleep(sleep_dur).await;
+            Ok(Some(Position::new().with_country_code("GB")))
+        })
+    }
+}
+
+#[tokio::test]
+async fn total_timeout_enforced_on_slow_custom_driver_and_custom_transport_caps() {
+    // 1. Slow custom driver ignoring LookupContext is aborted at total_timeout.
+    let mgr = LocationManager::builder()
+        .driver(SlowCustomDriver(Duration::from_millis(200)))
+        .total_timeout(Duration::from_millis(20))
+        .build()
+        .expect("build manager");
+    let start = std::time::Instant::now();
+    assert!(mgr.get(Some("192.0.2.10")).await.is_none());
+    assert!(
+        start.elapsed() < Duration::from_millis(120),
+        "slow driver was not aborted at total_timeout: {:?}",
+        start.elapsed()
+    );
+
+    // 2. Zero HTTP timeout with total_timeout > 3s passes the full remaining budget (> 3s).
+    let seen_timeout = Arc::new(Mutex::new(None::<Duration>));
+    let seen_timeout_clone = Arc::clone(&seen_timeout);
+    let capture_transport = Arc::new(FnTransport(move |req: HttpRequest| {
+        *seen_timeout_clone.lock().expect("lock") = Some(req.timeout);
+        Ok(HttpResponse::new(500, ""))
+    }));
+    let http_zero = HttpConfig::default()
+        .with_timeout(Duration::ZERO)
+        .with_connect_timeout(Duration::ZERO)
+        .with_transport(capture_transport);
+    let budget_mgr = LocationManager::builder()
+        .driver(IpApiDriver::new(HttpDriverConfig::new().with_http(http_zero)))
+        .total_timeout(Duration::from_secs(5))
+        .build()
+        .expect("build budget manager");
+    let _ = budget_mgr.get(Some("192.0.2.10")).await;
+    let observed = seen_timeout.lock().expect("lock").expect("observed timeout");
+    assert!(
+        observed > Duration::from_secs(3) && observed <= Duration::from_secs(5),
+        "expected timeout in (3s, 5s], got {observed:?}"
+    );
+
+    // 3. Custom HttpTransport returning oversized bytes is rejected for both JSON lookup and archive download.
+    let big_json = Arc::new(FnTransport(|_req: HttpRequest| {
+        Ok(HttpResponse::new(
+            200,
+            format!(r#"{{"country":"{}"}}"#, "x".repeat(2048)),
+        ))
+    }));
+    let json_driver = IpApiDriver::new(
+        HttpDriverConfig::new().with_http(
+            HttpConfig::default()
+                .with_max_response_bytes(128)
+                .with_transport(big_json),
+        ),
+    );
+    let err = json_driver
+        .lookup(&LookupContext::new(), &LocationRequest::for_ip("192.0.2.10"))
+        .await
+        .expect_err("oversized custom-transport JSON must be rejected");
+    assert_eq!(err, LocationError::ResponseTooLarge { limit: 128 });
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let big_archive = Arc::new(FnTransport(|_req: HttpRequest| {
+        Ok(HttpResponse::new(200, vec![0u8; 2048]))
+    }));
+    let mm_driver = MaxMindDriver::new(
+        MaxMindConfig::new()
+            .with_local_path(dir.path().join("oversized.mmdb"))
+            .with_license_key("k")
+            .with_max_archive_bytes(128)
+            .with_http(HttpConfig::default().with_transport(big_archive)),
+    );
+    let err = mm_driver
+        .update()
+        .await
+        .expect_err("oversized custom-transport archive must be rejected");
+    assert_eq!(err, LocationError::ResponseTooLarge { limit: 128 });
+}
+
+#[test]
+fn position_and_fake_php_parity_boundaries() {
+    // 1. Position::make lets later aliases overwrite earlier ones in insertion order.
+    let mut camel_then_snake = Map::new();
+    camel_then_snake.insert("countryCode".to_owned(), Value::String("US".to_owned()));
+    camel_then_snake.insert("country_code".to_owned(), Value::String("GB".to_owned()));
+    assert_eq!(
+        Position::make(&camel_then_snake).country_code.as_deref(),
+        Some("GB")
+    );
+
+    let mut snake_then_camel = Map::new();
+    snake_then_camel.insert("country_code".to_owned(), Value::String("GB".to_owned()));
+    snake_then_camel.insert("countryCode".to_owned(), Value::String("US".to_owned()));
+    assert_eq!(
+        Position::make(&snake_then_camel).country_code.as_deref(),
+        Some("US")
+    );
+
+    // 2. Position::is_empty treats "0" as empty, matching PHP's array_filter.
+    let zero_only = Position::new().with_city_name("0");
+    assert!(zero_only.is_empty());
+    let zero_and_real = Position::new().with_city_name("0").with_country_code("GB");
+    assert!(!zero_and_real.is_empty());
+
+    // 3. Position::to_php_map omits uninitialized ip and driver while keeping nullable fields.
+    let empty_map = Position::new().to_php_map();
+    assert!(!empty_map.contains_key("ip"));
+    assert!(!empty_map.contains_key("driver"));
+    assert_eq!(empty_map.get("countryCode"), Some(&Value::Null));
+    assert_eq!(empty_map.len(), 14);
+
+    // 4. LocationFake::new preserves insertion order (earlier wildcard beats later exact match).
+    let fake = LocationFake::new([
+        ("192.0.2.*", Position::new().with_country_code("WC")),
+        ("192.0.2.10", Position::new().with_country_code("EX")),
+    ]);
+    let hit = fake.get(Some("192.0.2.10")).expect("fake match");
+    assert_eq!(hit.country_code.as_deref(), Some("WC"));
+
+    // 5. LocationFake::get(None) defaults to 127.0.0.1 while Some("") stays "".
+    let localhost_fake = LocationFake::new([
+        ("127.0.0.1", Position::new().with_country_code("LO")),
+        ("", Position::new().with_country_code("EM")),
+    ]);
+    assert_eq!(
+        localhost_fake
+            .get(None)
+            .expect("none -> localhost")
+            .country_code
+            .as_deref(),
+        Some("LO")
+    );
+    assert_eq!(
+        localhost_fake
+            .get(Some(""))
+            .expect("empty string")
+            .country_code
+            .as_deref(),
+        Some("EM")
+    );
 }

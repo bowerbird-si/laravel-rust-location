@@ -4,14 +4,14 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::io::Read;
+use std::io::{self, Read};
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use flate2::read::GzDecoder;
+use flate2::bufread::GzDecoder;
 use futures_util::future::BoxFuture;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
@@ -151,13 +151,23 @@ impl fmt::Debug for MaxMindConfig {
                 &self.web_user_id.as_ref().is_some_and(|s| !s.is_empty()),
             )
             .field("locales", &self.locales)
-            .field("web_host", &self.web_host)
+            .field("web_host", &safe_web_host_debug(&self.web_host))
+            .field("has_web_base_url", &self.web_base_url.is_some())
             .field("local_type", &self.local_type)
             .field("local_path", &self.local_path)
+            .field("has_download_url", &self.download_url.is_some())
             .field("has_storage_disk", &self.storage_disk.is_some())
             .field("storage_path", &self.storage_path)
             .field("storage_ttl", &self.storage_ttl)
             .finish()
+    }
+}
+
+fn safe_web_host_debug(raw: &str) -> &str {
+    if raw.contains(['/', '?', '#', '@']) || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        "[REDACTED]"
+    } else {
+        raw
     }
 }
 
@@ -341,8 +351,16 @@ impl MaxMindDriver {
         };
         let suffix = format!("/geoip/v2.1/city/{ip}");
         let url = append_endpoint_url(&base, &suffix, "", true)?;
-        let user = self.config.web_user_id.clone().unwrap_or_default();
-        let pass = self.config.license_key.clone().unwrap_or_default();
+        let Some(user) = self.config.web_user_id.clone().filter(|s| !s.is_empty()) else {
+            return Err(LocationError::InvalidConfig {
+                message: "MaxMind web service requires both web_user_id and license_key".to_owned(),
+            });
+        };
+        let Some(pass) = self.config.license_key.clone().filter(|s| !s.is_empty()) else {
+            return Err(LocationError::InvalidConfig {
+                message: "MaxMind web service requires both web_user_id and license_key".to_owned(),
+            });
+        };
         let body = self
             .config
             .http
@@ -363,46 +381,64 @@ impl MaxMindDriver {
             });
         }
         let db_cache = LocalMaxMindDatabase::from_config(&self.config);
-        let path = db_cache.path().await;
+        let path = db_cache.path_with_context(ctx).await;
         if ctx.is_expired() {
             return Err(LocationError::Timeout { operation: "lookup" });
         }
 
         let max_bytes = database_limit(self.config.max_database_bytes);
-        let meta = match std::fs::metadata(&path) {
-            Ok(m) => m,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Err(LocationError::NotFound);
-            }
-            Err(_) => {
-                return Err(LocationError::DatabaseInvalid {
-                    message: "failed to stat local database".to_owned(),
-                });
-            }
-        };
-        if !meta.is_file() || meta.len() > max_bytes {
-            return Err(LocationError::DatabaseInvalid {
-                message: "local database is not a regular file within size limit".to_owned(),
-            });
-        }
+        let local_type = self.config.local_type;
+        let owned_locales = locales.to_vec();
+        let read_fut = async move {
+            tokio::task::spawn_blocking(move || {
+                let meta = match std::fs::metadata(&path) {
+                    Ok(m) => m,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                        return Err(LocationError::NotFound);
+                    }
+                    Err(_) => {
+                        return Err(LocationError::DatabaseInvalid {
+                            message: "failed to stat local database".to_owned(),
+                        });
+                    }
+                };
+                if !meta.is_file() || meta.len() > max_bytes {
+                    return Err(LocationError::DatabaseInvalid {
+                        message: "local database is not a regular file within size limit".to_owned(),
+                    });
+                }
 
-        let mut file = open_regular_nofollow(&path).map_err(|_| LocationError::DatabaseInvalid {
-            message: "failed to open local database".to_owned(),
-        })?;
-        let mut bytes = Vec::new();
-        file.by_ref()
-            .take(max_bytes.saturating_add(1))
-            .read_to_end(&mut bytes)
+                let mut file = open_regular_nofollow(&path).map_err(|_| LocationError::DatabaseInvalid {
+                    message: "failed to open local database".to_owned(),
+                })?;
+                let mut bytes = Vec::new();
+                file.by_ref()
+                    .take(max_bytes.saturating_add(1))
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| LocationError::DatabaseInvalid {
+                        message: "failed to read local database".to_owned(),
+                    })?;
+                if (bytes.len() as u64) > max_bytes {
+                    return Err(LocationError::DatabaseInvalid {
+                        message: "local database exceeds maximum size".to_owned(),
+                    });
+                }
+
+                lookup_mmdb_bytes(&bytes, ip, &owned_locales, local_type)
+            })
+            .await
             .map_err(|_| LocationError::DatabaseInvalid {
-                message: "failed to read local database".to_owned(),
-            })?;
-        if (bytes.len() as u64) > max_bytes {
-            return Err(LocationError::DatabaseInvalid {
-                message: "local database exceeds maximum size".to_owned(),
-            });
-        }
+                message: "local database lookup task failed".to_owned(),
+            })?
+        };
 
-        lookup_mmdb_bytes(&bytes, ip, locales, self.config.local_type)
+        match ctx.remaining() {
+            Some(rem) if rem.is_zero() => Err(LocationError::Timeout { operation: "lookup" }),
+            Some(rem) => tokio::time::timeout(rem, read_fut)
+                .await
+                .map_err(|_| LocationError::Timeout { operation: "lookup" })?,
+            None => read_fut.await,
+        }
     }
 
     async fn download_archive(&self, endpoint: &Url, template: &str) -> Result<Bytes, LocationError> {
@@ -448,6 +484,18 @@ impl MaxMindDriver {
                         operation: "resolve download redirect",
                     });
                 }
+            }
+
+            if percent_encoding::percent_decode_str(target.path())
+                .decode_utf8()
+                .is_err()
+                || target
+                    .query()
+                    .is_some_and(|q| percent_encoding::percent_decode_str(q).decode_utf8().is_err())
+            {
+                return Err(LocationError::UnsafeUrl {
+                    operation: "reject undecodable redirect",
+                });
             }
 
             let license_key = self.config.license_key_str();
@@ -523,18 +571,27 @@ impl Updatable for MaxMindDriver {
                     message: "MaxMind local path is required".to_owned(),
                 });
             }
-            let template = self
-                .config
-                .download_url
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or(DEFAULT_MAXMIND_DOWNLOAD_URL);
-            let expanded = template.replace("{key}", &query_escape(self.config.license_key_str()));
-            let endpoint = validate_endpoint(&expanded, true)?;
+            let template = match self.config.download_url.as_deref().filter(|s| !s.is_empty()) {
+                Some(custom) => custom,
+                None => match self.config.local_type {
+                    MaxMindLocalType::City => DEFAULT_MAXMIND_DOWNLOAD_URL,
+                    MaxMindLocalType::Country => {
+                        return Err(LocationError::InvalidConfig {
+                            message: "MaxMind country mode requires an explicit download_url (MAXMIND_LOCAL_URL) for updates".to_owned(),
+                        });
+                    }
+                },
+            };
+            let endpoint = expand_download_template(template, self.config.license_key_str())?;
 
             let archive_bytes = self.download_archive(&endpoint, template).await?;
             let max_db_bytes = database_limit(self.config.max_database_bytes);
-            let mmdb_bytes = extract_mmdb_archive(&archive_bytes, max_db_bytes)?;
+            let mmdb_bytes =
+                tokio::task::spawn_blocking(move || extract_mmdb_archive(&archive_bytes, max_db_bytes))
+                    .await
+                    .map_err(|_| LocationError::ArchiveInvalid {
+                        message: "archive extraction task failed".to_owned(),
+                    })??;
 
             let db_cache = LocalMaxMindDatabase::from_config(&self.config);
             db_cache.install_bytes(mmdb_bytes).await
@@ -640,6 +697,29 @@ pub(crate) fn compatible_mmdb_type(db_type: &str, local_type: MaxMindLocalType) 
     }
 }
 
+/// Verifies an in-memory `.mmdb` buffer for structural integrity and `local_type` compatibility.
+///
+/// Exposed publicly so callers and fuzz targets can exercise install-time `.mmdb` verification.
+///
+/// # Errors
+///
+/// Returns [`LocationError::DatabaseInvalid`] when the buffer cannot be parsed, fails
+/// [`maxminddb::Reader::verify`], or has an incompatible `database_type`.
+pub fn verify_mmdb_bytes(mmdb_bytes: &[u8], local_type: MaxMindLocalType) -> Result<(), LocationError> {
+    let reader = maxminddb::Reader::from_source(mmdb_bytes).map_err(|_| LocationError::DatabaseInvalid {
+        message: "failed to open candidate database".to_owned(),
+    })?;
+    reader.verify().map_err(|_| LocationError::DatabaseInvalid {
+        message: "candidate database failed integrity verification".to_owned(),
+    })?;
+    if !compatible_mmdb_type(&reader.metadata().database_type, local_type) {
+        return Err(LocationError::DatabaseInvalid {
+            message: "candidate database type does not match configured local type".to_owned(),
+        });
+    }
+    Ok(())
+}
+
 /// Looks up `ip` in an in-memory `.mmdb` buffer with strict `database_type` matching.
 ///
 /// Exposed publicly so callers and fuzz targets can exercise `.mmdb` decoding directly.
@@ -732,7 +812,7 @@ pub fn extract_mmdb_archive(archive_bytes: &[u8], max_db_bytes: u64) -> Result<B
     let max_db_bytes = database_limit(max_db_bytes);
     let expanded_limit = max_db_bytes.saturating_add(TAR_OVERHEAD);
 
-    let gz = GzDecoder::new(archive_bytes);
+    let gz = GzDecoder::new(io::Cursor::new(archive_bytes));
     let mut bounded = gz.take(expanded_limit.saturating_add(1));
 
     let mut extracted: Option<Vec<u8>> = None;
@@ -755,6 +835,11 @@ pub fn extract_mmdb_archive(archive_bytes: &[u8], max_db_bytes: u64) -> Result<B
             })?;
 
             if entry_type.is_dir() {
+                if path_str.starts_with('/') {
+                    return Err(LocationError::ArchiveInvalid {
+                        message: "unsafe directory entry path".to_owned(),
+                    });
+                }
                 let clean = path_str.trim_end_matches('/');
                 if clean.is_empty() || clean == "." {
                     continue;
@@ -836,11 +921,48 @@ pub fn extract_mmdb_archive(archive_bytes: &[u8], max_db_bytes: u64) -> Result<B
             message: "decompressed archive exceeds size limit".to_owned(),
         });
     }
+    let cursor = bounded.into_inner().into_inner();
+    if (cursor.position() as usize) != archive_bytes.len() {
+        return Err(LocationError::ArchiveInvalid {
+            message: "unexpected trailing bytes or extra gzip member after archive".to_owned(),
+        });
+    }
 
     let mmdb = extracted.ok_or_else(|| LocationError::ArchiveInvalid {
         message: "archive contains no .mmdb database".to_owned(),
     })?;
     Ok(Bytes::from(mmdb))
+}
+
+fn expand_download_template(template: &str, license_key: &str) -> Result<Url, LocationError> {
+    if template.contains("{key}") {
+        let Some((scheme, rest)) = template.split_once("://") else {
+            return Err(LocationError::UnsafeUrl {
+                operation: "validate download URL template",
+            });
+        };
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        if scheme.contains("{key}") || authority.contains("{key}") {
+            return Err(LocationError::UnsafeUrl {
+                operation: "reject license key in URL authority",
+            });
+        }
+        let probe_a = validate_endpoint(&template.replace("{key}", "placeholder-a"), true)?;
+        let probe_b = validate_endpoint(&template.replace("{key}", "placeholder-b"), true)?;
+        if probe_a.scheme() != probe_b.scheme()
+            || probe_a.host_str() != probe_b.host_str()
+            || probe_a.port() != probe_b.port()
+            || !probe_a.username().is_empty()
+            || probe_a.password().is_some()
+        {
+            return Err(LocationError::UnsafeUrl {
+                operation: "reject license key in URL authority",
+            });
+        }
+    }
+    let expanded = template.replace("{key}", &query_escape(license_key));
+    validate_endpoint(&expanded, true)
 }
 
 fn is_safe_tar_path(path: &str) -> bool {
@@ -860,6 +982,10 @@ fn is_safe_tar_path(path: &str) -> bool {
     true
 }
 
+fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
 pub(crate) fn url_contains_secret(url: &Url, secret: &str) -> bool {
     if secret.is_empty() {
         return false;
@@ -868,25 +994,24 @@ pub(crate) fn url_contains_secret(url: &Url, secret: &str) -> bool {
     let path_escaped = utf8_percent_encode(secret, NON_ALPHANUMERIC).to_string();
     let needles = [secret, query_escaped.as_str(), path_escaped.as_str()];
 
-    let mut haystacks = vec![url.as_str().to_owned(), url.path().to_owned()];
+    let mut byte_haystacks: Vec<Vec<u8>> = vec![
+        url.as_str().as_bytes().to_vec(),
+        url.path().as_bytes().to_vec(),
+        percent_encoding::percent_decode_str(url.path()).collect(),
+    ];
     if let Some(q) = url.query() {
-        haystacks.push(q.to_owned());
-        if let Ok(decoded) = percent_encoding::percent_decode_str(q).decode_utf8() {
-            haystacks.push(decoded.into_owned());
-        }
+        byte_haystacks.push(q.as_bytes().to_vec());
+        byte_haystacks.push(percent_encoding::percent_decode_str(q).collect());
         for (k, v) in url.query_pairs() {
-            haystacks.push(k.into_owned());
-            haystacks.push(v.into_owned());
+            byte_haystacks.push(k.as_bytes().to_vec());
+            byte_haystacks.push(v.as_bytes().to_vec());
         }
-    }
-    if let Ok(decoded_path) = percent_encoding::percent_decode_str(url.path()).decode_utf8() {
-        haystacks.push(decoded_path.into_owned());
     }
 
-    haystacks.iter().any(|hay| {
+    byte_haystacks.iter().any(|hay| {
         needles
             .iter()
-            .any(|needle| !needle.is_empty() && hay.contains(needle))
+            .any(|needle| contains_subslice(hay, needle.as_bytes()))
     })
 }
 

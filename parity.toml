@@ -27,6 +27,7 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::position_and_fake_php_parity_boundaries",
   "conformance/fixtures/position.json#position-make-camel",
   "conformance/fixtures/position.json#position-make-snake",
   "conformance/fixtures/position.json#position-make-unknown-ignored",
@@ -39,6 +40,7 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::position_and_fake_php_parity_boundaries",
   "conformance/fixtures/position.json#position-is-empty-only-ip-driver",
   "conformance/fixtures/position.json#position-is-empty-with-iso-code",
   "conformance/fixtures/position.json#position-is-empty-blank-strings",
@@ -51,6 +53,7 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::position_and_fake_php_parity_boundaries",
   "conformance/fixtures/position.json#position-to-array-defaults",
 ]
 
@@ -126,6 +129,7 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location/tests/adapter.rs::config_defaults_environment_validation_and_redaction",
   "conformance/fixtures/manager_and_fake.json#manager-driver-not-found",
 ]
 
@@ -146,6 +150,7 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::total_timeout_enforced_on_slow_custom_driver_and_custom_transport_caps",
   "conformance/fixtures/manager_and_fake.json#total-timeout-none-preserves-options",
   "conformance/fixtures/manager_and_fake.json#total-timeout-caps-zero-http-timeout",
   "conformance/fixtures/manager_and_fake.json#total-timeout-zero-skips-drivers",
@@ -455,7 +460,7 @@ id = "driver.maxmind.web_options"
 upstream = "config('location.maxmind.web.options') and legacy config('location.maxmind.web.license_key')"
 status = "diverged"
 core = false
-reason = "Rust exposes typed web_host, web_base_url, locales, http, and license_key fields on MaxMindConfig instead of an untyped Guzzle options array or duplicate license key path."
+reason = "Rust exposes typed web_host, web_base_url, locales, http, and license_key fields on MaxMindConfig instead of an untyped MaxMind GeoIP2 client options array or duplicate license key path."
 
 [[ability]]
 id = "driver.maxmind.storage"
@@ -464,6 +469,8 @@ status = "covered"
 core = false
 tests = [
   "crates/laravel-rust-location-core/tests/security.rs::maxmind_storage_refresh_atomic_install_and_update_redirects",
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_concurrent_cold_cache_single_thread_and_stalled_storage",
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_preserves_existing_parent_permissions_and_basename_path",
   "crates/laravel-rust-location-core/tests/security.rs::maxmind_sidecar_symlinks_rejected_on_unix",
 ]
 
@@ -474,6 +481,7 @@ status = "covered"
 core = false
 tests = [
   "crates/laravel-rust-location-core/tests/security.rs::maxmind_storage_refresh_atomic_install_and_update_redirects",
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_redirect_non_utf8_and_key_in_authority_rejected_before_transport",
   "crates/laravel-rust-location-core/tests/security.rs::archive_extraction_rejects_unsafe_tar_archives",
   "crates/laravel-rust-location-core/tests/security.rs::manager_set_driver_update_and_fake_forwarding",
 ]
@@ -485,6 +493,7 @@ status = "covered"
 core = false
 tests = [
   "crates/laravel-rust-location/tests/adapter.rs::update_command_with_default_url_and_shared_laravel_storage_disk",
+  "crates/laravel-rust-location/tests/adapter.rs::update_command_country_mode_requires_explicit_url_and_installs_country_db",
 ]
 
 [[ability]]

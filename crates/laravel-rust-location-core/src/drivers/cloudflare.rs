@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::str::FromStr;
 
 use futures_util::future::BoxFuture;
-use ipnet::IpNet;
+use ipnet::{IpNet, Ipv4Net};
 
 use crate::drivers::Driver;
 use crate::error::LocationError;
@@ -80,9 +80,30 @@ pub fn parse_trusted_proxies<'a>(
         let parsed = IpNet::from_str(entry).map_err(|_| LocationError::InvalidConfig {
             message: "invalid Cloudflare trusted proxy CIDR or IP".to_owned(),
         })?;
-        prefixes.push(parsed.trunc());
+        prefixes.push(normalize_trusted_net(parsed)?);
     }
     Ok((prefixes, trust_all))
+}
+
+fn normalize_trusted_net(net: IpNet) -> Result<IpNet, LocationError> {
+    match net {
+        IpNet::V4(v4) => Ok(IpNet::V4(v4.trunc())),
+        IpNet::V6(v6) => {
+            if let Some(mapped) = v6.addr().to_ipv4_mapped() {
+                let Some(v4_prefix) = v6.prefix_len().checked_sub(96) else {
+                    return Err(LocationError::InvalidConfig {
+                        message: "IPv4-mapped IPv6 trusted proxy CIDR must have prefix length >= 96"
+                            .to_owned(),
+                    });
+                };
+                let v4_net = Ipv4Net::new(mapped, v4_prefix).map_err(|_| LocationError::InvalidConfig {
+                    message: "invalid Cloudflare trusted proxy CIDR or IP".to_owned(),
+                })?;
+                return Ok(IpNet::V4(v4_net.trunc()));
+            }
+            Ok(IpNet::V6(v6.trunc()))
+        }
+    }
 }
 
 /// Geolocation driver reading Cloudflare edge headers (PHP: `Drivers\Cloudflare`).
@@ -174,10 +195,13 @@ impl CloudflareDriver {
             return false;
         };
         let canonical = ip.to_canonical();
-        self.config
-            .trusted_proxies
-            .iter()
-            .any(|net| net.contains(&ip) || net.contains(&canonical))
+        let mapped_v6 = match canonical {
+            IpAddr::V4(v4) => Some(IpAddr::V6(v4.to_ipv6_mapped())),
+            IpAddr::V6(_) => None,
+        };
+        self.config.trusted_proxies.iter().any(|net| {
+            net.contains(&ip) || net.contains(&canonical) || mapped_v6.is_some_and(|v6| net.contains(&v6))
+        })
     }
 }
 

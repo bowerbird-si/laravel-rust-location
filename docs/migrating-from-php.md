@@ -91,7 +91,7 @@ handle.assert_looked_up("192.0.2.10");
 | `testing.ip` | `testing_ip` | `LOCATION_TESTING_IP` |
 | `maxmind.license_key` | `maxmind.license_key` | `MAXMIND_LICENSE_KEY` |
 | `maxmind.web.enabled` | `maxmind.web_enabled` | `MAXMIND_WEB_ENABLED` |
-| `maxmind.web.user_id` | `maxmind.web_user_id` | `MAXMIND_WEB_USER_ID` |
+| `maxmind.web.user_id` | `maxmind.web_user_id` | `MAXMIND_WEB_USER_ID` (fallback alias: `MAXMIND_USER_ID`) |
 | `maxmind.web.locales` | `maxmind.locales` | `MAXMIND_WEB_LOCALES` |
 | `maxmind.web.options.host` | `maxmind.web_host` | `MAXMIND_WEB_HOST` |
 | `maxmind.local.type` | `maxmind.local_type` | `MAXMIND_LOCAL_TYPE` |
@@ -112,18 +112,19 @@ Every `diverged` entry in [`parity.toml`](../parity.toml):
 
 1. **Testing mode defaults to disabled (`request.testing_default`):** `testing_enabled` defaults to `false` with `testing_ip = None`. Set `LOCATION_TESTING=true` and an explicit `LOCATION_TESTING_IP` when you want local development lookups to use a fixed address.
 2. **Cloudflare driver requires trusted proxy verification (`driver.cloudflare.trusted_proxy`):** `CloudflareDriver` refuses `CF-IP*` headers unless the direct peer matches `CloudflareConfig::trusted_proxies` (`LOCATION_CLOUDFLARE_TRUSTED_PROXIES`), or `trust_all_proxies` / `LocationRequest::trusted_proxy` is explicitly enabled, rejects repeated `CF-*` values, and requires a two-letter ASCII country code excluding `XX`.
-3. **IPinfo uses HTTPS (`driver.ip_info`):** `IpInfoDriver` defaults to `https://ipinfo.io` and requires HTTPS whenever a token is configured.
+3. **HTTPS, redirect, and archive hardening (`driver.ip_info`):** `IpInfoDriver` defaults to `https://ipinfo.io` and requires HTTPS whenever a token is configured. More broadly, all credential-bearing endpoints (tokens, license keys, Basic Auth, and custom base URLs with query strings) and MaxMind downloads require HTTPS, outbound lookups block IANA special-purpose IP ranges and disable redirects, `HttpConfig` enforces response byte caps on both default and custom transports, and `extract_mmdb_archive` requires a single complete gzip member containing one safe regular `.mmdb` file with no trailing bytes.
 4. **Typed `Position` struct (`position.custom_class`):** Rust returns a typed `Position` struct rather than instantiating a configured subclass name. Wrap a `Driver` to normalize or enrich returned positions.
 5. **Primary replacement preserves fallbacks (`manager.set_driver`):** `LocationManager::set_driver` swaps the primary driver while retaining configured fallbacks and updating `drivers()`.
 6. **Immutable driver chains (`manager.set_default_driver`):** Construct driver chains through `LocationManager::builder` or `LocationServiceProvider` and swap the primary driver with `set_driver` rather than re-reading mutable global configuration.
 7. **No runtime `Macroable` injection (`manager.macroable`):** Extend lookup behaviour by implementing `Driver` or writing extension traits.
 8. **Standard `http::HeaderMap` (`request.get_header`):** `LocationRequest::headers` exposes `http::HeaderMap` directly instead of a PHP accessor with a caller-supplied default.
 9. **Typed `Driver::lookup` (`http.process`):** Rust HTTP drivers return `Result<Option<Position>, LocationError>` directly from `lookup` rather than an untyped intermediate map.
-10. **Typed MaxMind web options (`driver.maxmind.web_options`):** `MaxMindConfig` exposes typed `web_host`, `web_base_url`, `locales`, `http`, and `license_key` fields instead of an untyped Guzzle options array or duplicate `web.license_key` alias.
+10. **Typed MaxMind web options (`driver.maxmind.web_options`):** `MaxMindConfig` exposes typed `web_host`, `web_base_url`, `locales`, `http`, and `license_key` fields instead of an untyped MaxMind GeoIP2 client options array or duplicate `web.license_key` alias. When `maxmind.web_enabled` is `true` for a configured `maxmind` driver, both `web_user_id` and `license_key` are validated as non-empty.
 11. **Environment and struct configuration (`provider.publish_config`):** Laravel for Rust packages configure settings via environment variables and typed `LocationConfig` structs instead of publishing a PHP `config/location.php` file.
 
 ## Migration traps
 
 - **Blank `LOCATION_FALLBACKS=`:** An empty env value is treated as unset, keeping the four default fallbacks. Set `LOCATION_FALLBACKS=none` to disable fallbacks via environment variables.
-- **Unset `Position` fields:** Optional `Position` fields are `Option<String>` in Rust; `Position::to_php_map()` emits JSON `null` for `None` or empty strings.
+- **MaxMind Country mode updates:** Setting `MAXMIND_LOCAL_TYPE=country` requires an explicit `MAXMIND_LOCAL_URL` pointing at a Country `.tar.gz` archive when running `location:update`; the built-in default URL is City-only and is rejected before download in Country mode.
+- **Unset `Position` fields:** Optional `Position` fields are `Option<String>` in Rust; `Position::to_php_map()` omits unset `ip`/`driver` and emits JSON `null` for unset nullable fields, matching PHP's `Position::toArray()`.
 - **Return value on miss:** Lookups return `Option<Position>` (`None` on miss) rather than `Position|false`.

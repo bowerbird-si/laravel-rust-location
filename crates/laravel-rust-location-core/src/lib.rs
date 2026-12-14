@@ -37,7 +37,7 @@ pub use drivers::http::{
 pub use drivers::maxmind::{
     DEFAULT_MAX_ARCHIVE_BYTES, DEFAULT_MAX_DATABASE_BYTES, DEFAULT_MAXMIND_DOWNLOAD_URL,
     DEFAULT_MAXMIND_WEB_HOST, MaxMindConfig, MaxMindDriver, MaxMindLocalType, extract_mmdb_archive,
-    lookup_mmdb_bytes, normalize_locales, parse_maxmind_web_json,
+    lookup_mmdb_bytes, normalize_locales, parse_maxmind_web_json, verify_mmdb_bytes,
 };
 pub use drivers::{Driver, Updatable};
 pub use error::{LocationError, redact_url, sanitize_error, url_origin};

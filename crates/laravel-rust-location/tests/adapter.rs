@@ -24,8 +24,8 @@ use serde_json::{Map, Value, json};
 
 use laravel_rust_location::{
     HttpRequest, HttpResponse, HttpTransport, Location, LocationConfig, LocationError, LocationFake,
-    LocationServiceProvider, Position, SecretString, drivers, get, get_for_request, get_for_request_ip,
-    testing,
+    LocationServiceProvider, MaxMindSettings, Position, SecretString, drivers, get, get_for_request,
+    get_for_request_ip, testing,
 };
 
 struct FnTransport<F>(F);
@@ -245,21 +245,87 @@ fn config_defaults_environment_validation_and_redaction() {
     assert_eq!(cfg.maxmind.storage_ttl, Duration::from_secs(1800));
     assert!(cfg.validate().is_ok());
 
-    // Redaction across Debug and JSON serialization.
-    let dbg = format!("{cfg:?}");
-    let json_str = serde_json::to_string(&cfg).expect("serialize config");
-    for secret in ["secret-ipinfo-tok", "secret-mm-license", "secret-mm-uid"] {
-        assert!(!dbg.contains(secret), "Debug leaked {secret}");
-        assert!(!json_str.contains(secret), "Serialize leaked {secret}");
+    // Redaction across Debug and JSON serialization, including custom URLs and unvalidated web_host
+    // on both direct MaxMindSettings and nested LocationConfig.
+    let mut cfg_with_urls = cfg.clone();
+    cfg_with_urls.maxmind.web_host = "user:host-secret-111@geoip.example.test/host-path-222?q=1".to_owned();
+    cfg_with_urls.maxmind.web_base_url =
+        Some("https://geoip.example.test/web-path-333?sig=web-query-444".to_owned());
+    cfg_with_urls.maxmind.download_url =
+        Some("https://download.example.test/dl-path-555?sig=dl-query-666&license_key={key}".to_owned());
+
+    let dbg = format!("{cfg_with_urls:?}");
+    let json_str = serde_json::to_string(&cfg_with_urls).expect("serialize config");
+    let mm_direct: &MaxMindSettings = &cfg_with_urls.maxmind;
+    let mm_dbg = format!("{mm_direct:?}");
+    let mm_json = serde_json::to_string(mm_direct).expect("serialize maxmind settings");
+    for secret in [
+        "secret-ipinfo-tok",
+        "secret-mm-license",
+        "secret-mm-uid",
+        "host-secret-111",
+        "host-path-222",
+        "web-path-333",
+        "web-query-444",
+        "dl-path-555",
+        "dl-query-666",
+    ] {
+        assert!(!dbg.contains(secret), "LocationConfig Debug leaked {secret}");
+        assert!(
+            !json_str.contains(secret),
+            "LocationConfig Serialize leaked {secret}"
+        );
+        if !secret.starts_with("secret-ipinfo") {
+            assert!(!mm_dbg.contains(secret), "MaxMindSettings Debug leaked {secret}");
+            assert!(
+                !mm_json.contains(secret),
+                "MaxMindSettings Serialize leaked {secret}"
+            );
+        }
     }
 
-    // Invalid configs fail validation.
+    // PHP env alias MAXMIND_USER_ID is honored when MAXMIND_WEB_USER_ID is unset.
+    let alias_env = Env::from_iter([
+        ("LOCATION_DRIVER", "maxmind"),
+        ("LOCATION_FALLBACKS", "none"),
+        ("MAXMIND_WEB_ENABLED", "true"),
+        ("MAXMIND_USER_ID", "php-alias-uid"),
+        ("MAXMIND_LICENSE_KEY", "php-alias-key"),
+    ]);
+    let alias_cfg = LocationConfig::from_env(&alias_env, None);
+    assert_eq!(
+        alias_cfg.maxmind.web_user_id.as_ref().map(SecretString::expose),
+        Some("php-alias-uid")
+    );
+    assert!(alias_cfg.validate().is_ok());
+
+    // MaxMind web mode without credentials fails validation when maxmind is in the driver chain.
+    let mut missing_web_creds = LocationConfig::default();
+    missing_web_creds.driver = "maxmind".to_owned();
+    missing_web_creds.fallbacks.clear();
+    missing_web_creds.maxmind.web_enabled = true;
+    assert!(matches!(
+        missing_web_creds.validate(),
+        Err(LocationError::InvalidConfig { .. })
+    ));
+
+    // Unrepresentable total timeout env duration fails validation.
+    let huge_env = Env::from_iter([("LOCATION_TOTAL_TIMEOUT", "999999999999999999s")]);
+    let huge_cfg = LocationConfig::from_env(&huge_env, None);
+    assert!(matches!(
+        huge_cfg.validate(),
+        Err(LocationError::InvalidConfig { .. })
+    ));
+
+    // Invalid configs fail validation with the exact rejected driver name.
     let mut bad = LocationConfig::default();
     bad.driver = "nonexistent".to_owned();
-    assert!(matches!(
+    assert_eq!(
         bad.validate(),
-        Err(LocationError::DriverNotFound { .. })
-    ));
+        Err(LocationError::DriverNotFound {
+            driver: "nonexistent".to_owned(),
+        })
+    );
 
     let mut bad_testing = LocationConfig::default();
     bad_testing.testing_enabled = true;
@@ -520,4 +586,184 @@ async fn update_command_with_default_url_and_shared_laravel_storage_disk() {
         assert!(local_mmdb.exists());
     })
     .await;
+}
+
+fn synthetic_country_mmdb() -> Vec<u8> {
+    const MARKER: &[u8] = b"\xab\xcd\xefMaxMind.com";
+    let mut entries = BTreeMap::new();
+    entries.insert(
+        "192.0.2.0/24".to_owned(),
+        json!({
+            "country": { "iso_code": "GB", "names": { "en": "United Kingdom" } }
+        }),
+    );
+
+    let mut nodes: Vec<[i64; 2]> = vec![[0, 0]];
+    let mut data: Vec<u8> = Vec::new();
+    for (cidr, record) in &entries {
+        let net = IpNet::from_str(cidr).expect("cidr");
+        let (ip_bytes, bits): ([u8; 16], usize) = match net.addr() {
+            IpAddr::V4(v4) => {
+                let mut bytes = [0u8; 16];
+                bytes[12..16].copy_from_slice(&v4.octets());
+                (bytes, usize::from(net.prefix_len()) + 96)
+            }
+            IpAddr::V6(v6) => (v6.octets(), usize::from(net.prefix_len())),
+        };
+        let mut node = 0usize;
+        for i in 0..bits {
+            let bit = usize::from((ip_bytes[i / 8] >> (7 - (i % 8))) & 1);
+            let child = nodes[node][bit];
+            if i == bits - 1 {
+                nodes[node][bit] = -(data.len() as i64) - 1;
+                append_mmdb_val(&mut data, record);
+                break;
+            }
+            if child == 0 {
+                let next_idx = nodes.len() as i64;
+                nodes[node][bit] = next_idx;
+                nodes.push([0, 0]);
+                node = next_idx as usize;
+            } else {
+                node = child as usize;
+            }
+        }
+    }
+
+    let node_count = nodes.len() as u64;
+    let mut db = Vec::new();
+    for pair in &nodes {
+        for &raw in pair {
+            let enc: u64 = if raw < 0 {
+                node_count + 16 + ((-raw - 1) as u64)
+            } else if raw == 0 {
+                node_count
+            } else {
+                raw as u64
+            };
+            db.push(((enc >> 16) & 0xff) as u8);
+            db.push(((enc >> 8) & 0xff) as u8);
+            db.push((enc & 0xff) as u8);
+        }
+    }
+    db.extend_from_slice(&[0u8; 16]);
+    db.extend_from_slice(&data);
+    db.extend_from_slice(MARKER);
+
+    let typed = |k: &str, v: u64| json!({"__type": k, "value": v});
+    let mut meta = Map::new();
+    meta.insert("binary_format_major_version".to_owned(), typed("uint16", 2));
+    meta.insert("binary_format_minor_version".to_owned(), typed("uint16", 0));
+    meta.insert("build_epoch".to_owned(), typed("uint64", 1_700_000_000));
+    meta.insert(
+        "database_type".to_owned(),
+        Value::String("GeoLite2-Country".to_owned()),
+    );
+    meta.insert(
+        "description".to_owned(),
+        json!({"en": "Synthetic country adapter test database"}),
+    );
+    meta.insert("ip_version".to_owned(), typed("uint16", 6));
+    meta.insert("languages".to_owned(), json!(["en"]));
+    meta.insert("node_count".to_owned(), typed("uint32", node_count));
+    meta.insert("record_size".to_owned(), typed("uint16", 24));
+    append_mmdb_val(&mut db, &Value::Object(meta));
+    db
+}
+
+#[tokio::test]
+async fn update_command_country_mode_requires_explicit_url_and_installs_country_db() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let local_mmdb = dir.path().join("country/GeoLite2-Country.mmdb");
+    let local_mmdb_str = local_mmdb.to_str().expect("utf8 path").to_owned();
+
+    // 1. Country mode without MAXMIND_LOCAL_URL fails before downloading.
+    let calls_missing = Arc::new(Mutex::new(Vec::<String>::new()));
+    let calls_missing_clone = Arc::clone(&calls_missing);
+    let noop_transport = Arc::new(FnTransport(move |req: HttpRequest| {
+        calls_missing_clone
+            .lock()
+            .expect("lock")
+            .push(req.url.to_string());
+        Ok(HttpResponse::new(200, ""))
+    }));
+    let app_missing = Application::configure()
+        .replace_env(Env::from_iter([
+            ("APP_ENV", "testing"),
+            ("LOCATION_DRIVER", "maxmind"),
+            ("LOCATION_FALLBACKS", "none"),
+            ("MAXMIND_LOCAL_TYPE", "country"),
+            ("MAXMIND_LOCAL_PATH", local_mmdb_str.as_str()),
+            ("MAXMIND_LICENSE_KEY", "test-country-key"),
+        ]))
+        .with_providers(|providers| {
+            providers.add(LocationServiceProvider::new());
+        })
+        .with_config(move |config, _| {
+            config.section_mut::<LocationConfig>().transport =
+                Some(Arc::clone(&noop_transport) as Arc<dyn HttpTransport>);
+        })
+        .create();
+
+    app_missing.command("location:update").await.assert_failed();
+    assert!(
+        calls_missing.lock().expect("lock").is_empty(),
+        "country mode without MAXMIND_LOCAL_URL must not contact transport"
+    );
+
+    // 2. Country mode with an explicit Country download URL succeeds and serves lookups.
+    let country_bytes = synthetic_country_mmdb();
+    let archive_bytes = Bytes::from(build_tar_gz(
+        "GeoLite2-Country_20261214/GeoLite2-Country.mmdb",
+        &country_bytes,
+    ));
+    let archive_clone = archive_bytes.clone();
+    let seen_urls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen_urls_clone = Arc::clone(&seen_urls);
+    let country_transport = Arc::new(FnTransport(move |req: HttpRequest| {
+        seen_urls_clone.lock().expect("lock").push(req.url.to_string());
+        Ok(HttpResponse::new(200, archive_clone.clone()))
+    }));
+    let app_ok = Application::configure()
+        .replace_env(Env::from_iter([
+            ("APP_ENV", "testing"),
+            ("LOCATION_DRIVER", "maxmind"),
+            ("LOCATION_FALLBACKS", "none"),
+            ("MAXMIND_LOCAL_TYPE", "country"),
+            ("MAXMIND_LOCAL_PATH", local_mmdb_str.as_str()),
+            (
+                "MAXMIND_LOCAL_URL",
+                "https://download.maxmind.com/app/geoip_download_by_token?edition_id=GeoLite2-Country&license_key={key}&suffix=tar.gz",
+            ),
+            ("MAXMIND_LICENSE_KEY", "test-country-key"),
+        ]))
+        .with_providers(|providers| {
+            providers.add(LocationServiceProvider::new());
+        })
+        .with_config(move |config, _| {
+            config.section_mut::<LocationConfig>().transport =
+                Some(Arc::clone(&country_transport) as Arc<dyn HttpTransport>);
+        })
+        .create();
+
+    app_ok
+        .command("location:update")
+        .await
+        .assert_successful()
+        .assert_output_contains("Successfully updated driver [maxmind].");
+    let urls = seen_urls.lock().expect("lock").clone();
+    assert_eq!(urls.len(), 1);
+    assert!(urls[0].contains("edition_id=GeoLite2-Country"));
+    assert!(local_mmdb.exists());
+
+    app_ok
+        .scope(|| async {
+            let pos = get(Some("192.0.2.10"))
+                .await
+                .expect("get ok")
+                .expect("country pos");
+            assert_eq!(pos.country_code.as_deref(), Some("GB"));
+            assert!(pos.city_name.is_none());
+        })
+        .await;
 }

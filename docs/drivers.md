@@ -39,13 +39,15 @@ Headers with repeated `CF-*` keys, CR/LF characters, or `CF-IPCountry` values th
 `MaxMindDriver` supports two modes:
 
 - **Local `.mmdb` (default):** Reads a user-supplied GeoLite2 or GeoIP2 City (`local_type = "city"`) or Country (`local_type = "country"`) database with the pure-Rust `maxminddb` crate. Checks that `metadata().database_type` matches `local_type`.
-- **GeoIP2 Web Service (`MAXMIND_WEB_ENABLED=true`):** Queries `https://{web_host}/geoip/v2.1/city/{ip}` using HTTP Basic Auth (`MAXMIND_WEB_USER_ID`, `MAXMIND_LICENSE_KEY`).
+- **GeoIP2 Web Service (`MAXMIND_WEB_ENABLED=true`):** Queries `https://{web_host}/geoip/v2.1/city/{ip}` using HTTP Basic Auth (`MAXMIND_WEB_USER_ID` or `MAXMIND_USER_ID`, and `MAXMIND_LICENSE_KEY`). Both credentials are required when web mode is enabled.
 
 Both modes apply `normalize_locales`, appending `"en"` automatically when absent.
 
 ### Updating and shared storage
 
-`MaxMindDriver` implements `Updatable`. Running `location:update` downloads the `.tar.gz` archive over HTTPS (supporting at most one HTTPS redirect handoff), extracts and validates the single `.mmdb` entry, checks `Reader::verify()` and `database_type`, atomically replaces `MAXMIND_LOCAL_PATH` under an exclusive `.lock` file, and publishes to `MAXMIND_STORAGE_DISK` when configured.
+`MaxMindDriver` implements `Updatable`. Running `location:update` downloads the `.tar.gz` archive over HTTPS (supporting at most one HTTPS redirect handoff, with `{key}` expansion restricted to path and query components), extracts and validates the single `.mmdb` entry (requiring complete gzip consumption and rejecting non-regular entries or unsafe paths), checks `Reader::verify()` and `database_type`, atomically replaces `MAXMIND_LOCAL_PATH` under an async deadline-aware `.lock` file without altering existing parent directory permissions, and publishes to `MAXMIND_STORAGE_DISK` when configured.
+
+In `city` mode, `location:update` uses MaxMind's `GeoLite2-City` download template by default. In `country` mode (`MAXMIND_LOCAL_TYPE=country`), you must set `MAXMIND_LOCAL_URL` to a Country edition HTTPS template (for example `edition_id=GeoLite2-Country`); otherwise `location:update` fails fast with `LocationError::InvalidConfig` before downloading.
 
 On multi-instance deployments with `MAXMIND_STORAGE_DISK` configured, `LocalMaxMindDatabase` checks the shared disk after `MAXMIND_STORAGE_TTL` (default 1 hour) and refreshes the local copy atomically whenever the remote version changes.
 

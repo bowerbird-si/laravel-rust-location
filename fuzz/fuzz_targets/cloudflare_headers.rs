@@ -2,7 +2,7 @@
 
 use http::header::{HeaderName, HeaderValue};
 use laravel_rust_location_core::{
-    CloudflareConfig, CloudflareDriver, LocationRequest, parse_trusted_proxies,
+    CloudflareConfig, CloudflareDriver, LocationError, LocationRequest, parse_trusted_proxies,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -42,6 +42,16 @@ fuzz_target!(|data: &[u8]| {
         country_count += 1;
     }
     let has_dup = country_count > 1;
+
+    // An untrusted (default fail-closed) driver must never accept headers for any input.
+    let closed_driver = CloudflareDriver::new(CloudflareConfig::new());
+    assert!(
+        matches!(
+            closed_driver.lookup_sync(&req),
+            Err(LocationError::UntrustedProxy { driver: "cloudflare" })
+        ),
+        "fail-closed CloudflareDriver accepted headers without trusted proxy"
+    );
 
     if let Ok(Some(pos)) = driver.lookup_sync(&req) {
         assert!(!has_dup, "accepted duplicate CF-IPCountry header");

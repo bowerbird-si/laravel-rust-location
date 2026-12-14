@@ -74,8 +74,8 @@ impl LocationFakeHandle {
 /// Installs an in-memory fake on the active application's [`Location`] service
 /// (PHP: `Location::fake($responses)`).
 ///
-/// Exact IP patterns match before wildcard patterns (`"192.0.2.*"`, `"2001:db8:*"`). Use
-/// [`fake_ordered`] for exact insertion order.
+/// Rules are evaluated in exact insertion order (first matching rule wins), matching PHP's
+/// `LocationFake`. Supports exact IPs and `*` wildcards (`"192.0.2.*"`, `"2001:db8:*"`).
 ///
 /// Refuses outside `APP_ENV=testing` so test fakes cannot accidentally override production
 /// geolocation.

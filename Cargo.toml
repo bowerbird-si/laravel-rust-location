@@ -26,12 +26,12 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { version = "1", features = ["derive"] }
 # Not below 1.0.157, the first version without RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.11"
 tar = "0.4"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "net", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "net", "rt", "sync", "time"] }
 tracing = "0.1"
 url = "2"
 zeroize = { version = "1", features = ["derive"] }

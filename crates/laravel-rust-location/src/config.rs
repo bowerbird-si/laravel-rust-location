@@ -26,10 +26,14 @@ use crate::storage::LaravelStorageDisk;
 /// Default local MaxMind database path relative to `config.app.base_path`.
 pub const DEFAULT_LOCAL_MAXMIND_PATH: &str = "database/maxmind/GeoLite2-City.mmdb";
 
+/// Upper bound accepted for configured timeouts and TTLs (365 days) so large values cannot
+/// overflow monotonic clock arithmetic.
+const MAX_CONFIG_DURATION: Duration = Duration::from_secs(365 * 24 * 3600);
+
 /// MaxMind configuration section within [`LocationConfig`] (PHP: `config('location.maxmind')`).
 ///
-/// Credentials (`license_key`, `web_user_id`) are redacted in [`fmt::Debug`] and omitted from
-/// [`Serialize`].
+/// Credentials (`license_key`, `web_user_id`) and custom endpoint URLs/hosts (`web_host`,
+/// `web_base_url`, `download_url`) are redacted in [`fmt::Debug`] and omitted from [`Serialize`].
 #[derive(Clone, Serialize)]
 #[non_exhaustive]
 pub struct MaxMindSettings {
@@ -38,20 +42,26 @@ pub struct MaxMindSettings {
     pub license_key: Option<SecretString>,
     /// Enables the MaxMind GeoIP2 Web Service (`MAXMIND_WEB_ENABLED`, default `false`).
     pub web_enabled: bool,
-    /// MaxMind Web Service account/user ID (`MAXMIND_WEB_USER_ID`).
+    /// MaxMind Web Service account/user ID (`MAXMIND_WEB_USER_ID`, with PHP alias `MAXMIND_USER_ID`).
     #[serde(skip_serializing)]
     pub web_user_id: Option<SecretString>,
     /// Localization priority list (`MAXMIND_WEB_LOCALES`, default `["en"]`).
     pub locales: Vec<String>,
     /// GeoIP2 Web Service hostname (`MAXMIND_WEB_HOST`, default `"geoip.maxmind.com"`).
+    /// Omitted from serialization so unvalidated values cannot leak embedded credentials.
+    #[serde(skip_serializing)]
     pub web_host: String,
     /// Optional explicit HTTPS base URL overriding `https://{web_host}`.
+    /// Omitted from formatting and serialization because custom endpoints may embed secrets.
+    #[serde(skip_serializing)]
     pub web_base_url: Option<String>,
     /// Local `.mmdb` lookup type (`MAXMIND_LOCAL_TYPE`: `"city"` or `"country"`, default `"city"`).
     pub local_type: String,
     /// Local `.mmdb` path (`MAXMIND_LOCAL_PATH`, default `database/maxmind/GeoLite2-City.mmdb`).
     pub local_path: PathBuf,
     /// Download URL template (`MAXMIND_LOCAL_URL`). Must use HTTPS when set.
+    /// Omitted from formatting and serialization because custom URLs may embed secrets.
+    #[serde(skip_serializing)]
     pub download_url: Option<String>,
     /// Optional Laravel storage disk name (`MAXMIND_STORAGE_DISK`).
     pub storage_disk: Option<String>,
@@ -103,13 +113,23 @@ impl fmt::Debug for MaxMindSettings {
                 &self.web_user_id.as_ref().is_some_and(|s| !s.is_empty()),
             )
             .field("locales", &self.locales)
-            .field("web_host", &self.web_host)
+            .field("web_host", &safe_web_host_debug(&self.web_host))
+            .field("has_web_base_url", &self.web_base_url.is_some())
             .field("local_type", &self.local_type)
             .field("local_path", &self.local_path)
+            .field("has_download_url", &self.download_url.is_some())
             .field("storage_disk", &self.storage_disk)
             .field("storage_path", &self.storage_path)
             .field("storage_ttl", &self.storage_ttl)
             .finish()
+    }
+}
+
+fn safe_web_host_debug(raw: &str) -> &str {
+    if raw.contains(['/', '?', '#', '@']) || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        "[REDACTED]"
+    } else {
+        raw
     }
 }
 
@@ -304,7 +324,8 @@ impl LocationConfig {
                     .push("MAXMIND_WEB_ENABLED must be a boolean".to_owned()),
             }
         }
-        cfg.maxmind.web_user_id = read_secret(env, "MAXMIND_WEB_USER_ID");
+        cfg.maxmind.web_user_id =
+            read_secret(env, "MAXMIND_WEB_USER_ID").or_else(|| read_secret(env, "MAXMIND_USER_ID"));
         if let Some(raw) = read_non_empty(env, "MAXMIND_WEB_LOCALES") {
             cfg.maxmind.locales = split_csv(&raw);
         }
@@ -373,6 +394,15 @@ impl LocationConfig {
         {
             return Err(LocationError::InvalidConfig {
                 message: "HTTP timeouts and response size limit must be positive".to_owned(),
+            });
+        }
+        if self.http_timeout > MAX_CONFIG_DURATION
+            || self.http_connect_timeout > MAX_CONFIG_DURATION
+            || self.maxmind.storage_ttl > MAX_CONFIG_DURATION
+            || self.total_timeout.is_some_and(|d| d > MAX_CONFIG_DURATION)
+        {
+            return Err(LocationError::InvalidConfig {
+                message: "configured timeout or TTL exceeds maximum allowed duration".to_owned(),
             });
         }
         if self.testing_enabled {
@@ -493,6 +523,23 @@ impl LocationConfig {
                         .with_trust_all_proxies(cf_all),
                 ))),
                 "maxmind" => {
+                    if self.maxmind.web_enabled
+                        && (self
+                            .maxmind
+                            .web_user_id
+                            .as_ref()
+                            .is_none_or(SecretString::is_empty)
+                            || self
+                                .maxmind
+                                .license_key
+                                .as_ref()
+                                .is_none_or(SecretString::is_empty))
+                    {
+                        return Err(LocationError::InvalidConfig {
+                            message: "MaxMind web service requires both web_user_id and license_key"
+                                .to_owned(),
+                        });
+                    }
                     let mut mm = MaxMindConfig::new()
                         .with_web_enabled(self.maxmind.web_enabled)
                         .with_locales(self.maxmind.locales.clone())
@@ -587,30 +634,37 @@ pub fn parse_bool_flag(raw: &str) -> Option<bool> {
 
 fn parse_non_negative_duration(raw: &str) -> Result<Duration, &'static str> {
     let trimmed = raw.trim();
-    if let Ok(secs) = trimmed.parse::<u64>() {
-        return Ok(Duration::from_secs(secs));
-    }
-    if let Some(ms) = trimmed.strip_suffix("ms")
+    let duration = if let Ok(secs) = trimmed.parse::<u64>() {
+        Duration::from_secs(secs)
+    } else if let Some(ms) = trimmed.strip_suffix("ms")
         && let Ok(v) = ms.parse::<u64>()
     {
-        return Ok(Duration::from_millis(v));
-    }
-    if let Some(s) = trimmed.strip_suffix('s')
+        Duration::from_millis(v)
+    } else if let Some(s) = trimmed.strip_suffix('s')
         && let Ok(v) = s.parse::<u64>()
     {
-        return Ok(Duration::from_secs(v));
-    }
-    if let Some(m) = trimmed.strip_suffix('m')
+        Duration::from_secs(v)
+    } else if let Some(m) = trimmed.strip_suffix('m')
         && let Ok(v) = m.parse::<u64>()
     {
-        return Ok(Duration::from_secs(v.saturating_mul(60)));
-    }
-    if let Some(h) = trimmed.strip_suffix('h')
+        let secs = v
+            .checked_mul(60)
+            .ok_or("duration exceeds maximum allowed value")?;
+        Duration::from_secs(secs)
+    } else if let Some(h) = trimmed.strip_suffix('h')
         && let Ok(v) = h.parse::<u64>()
     {
-        return Ok(Duration::from_secs(v.saturating_mul(3600)));
+        let secs = v
+            .checked_mul(3600)
+            .ok_or("duration exceeds maximum allowed value")?;
+        Duration::from_secs(secs)
+    } else {
+        return Err("expected non-negative seconds or duration suffix (`ms`, `s`, `m`, `h`)");
+    };
+    if duration > MAX_CONFIG_DURATION {
+        return Err("duration exceeds maximum allowed value");
     }
-    Err("expected non-negative seconds or duration suffix (`ms`, `s`, `m`, `h`)")
+    Ok(duration)
 }
 
 fn parse_positive_duration(raw: &str) -> Result<Duration, &'static str> {

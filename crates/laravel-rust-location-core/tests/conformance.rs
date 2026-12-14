@@ -68,7 +68,7 @@ struct CoreCase {
     #[serde(default)]
     custom_headers: HashMap<String, String>,
     #[serde(default)]
-    responses: HashMap<String, Map<String, Value>>,
+    responses: Map<String, Value>,
     #[serde(default)]
     http_responses: HashMap<String, HttpMock>,
     #[serde(default)]
@@ -342,7 +342,10 @@ async fn run_core_case(case: &CoreCase) -> Map<String, Value> {
             let responses: Vec<(String, Position)> = case
                 .responses
                 .iter()
-                .map(|(pattern, attrs)| (pattern.clone(), Position::make(attrs)))
+                .map(|(pattern, attrs)| {
+                    let obj = attrs.as_object().expect("fake response object");
+                    (pattern.clone(), Position::make(obj))
+                })
                 .collect();
             let fake = LocationFake::new(responses);
             let pos = fake.get(case.ip.as_deref());
@@ -528,30 +531,24 @@ fn fixture_position(pos: Option<Position>) -> Map<String, Value> {
         return out;
     };
     let mut map = p.to_php_map();
-    match p.driver.as_deref() {
-        None | Some("") => {
-            // PHP fake fixtures omit the unset `driver` property.
-            map.remove("driver");
-        }
-        Some(driver) => {
-            let class = match driver {
-                "ip_api" => "IpApi",
-                "ip_api_pro" => "IpApiPro",
-                "ip_info" => "IpInfo",
-                "ip_info_lite" => "IpInfoLite",
-                "ip_data" => "IpData",
-                "ip2locationio" => "Ip2locationio",
-                "geo_plugin" => "GeoPlugin",
-                "kloudend" => "Kloudend",
-                "cloudflare" => "Cloudflare",
-                "maxmind" => "MaxMind",
-                other => panic!("unknown driver class for {other}"),
-            };
-            map.insert(
-                "driver_class".to_owned(),
-                Value::String(format!("Stevebauman\\Location\\Drivers\\{class}")),
-            );
-        }
+    if let Some(driver) = p.driver.as_deref().filter(|s| !s.is_empty()) {
+        let class = match driver {
+            "ip_api" => "IpApi",
+            "ip_api_pro" => "IpApiPro",
+            "ip_info" => "IpInfo",
+            "ip_info_lite" => "IpInfoLite",
+            "ip_data" => "IpData",
+            "ip2locationio" => "Ip2locationio",
+            "geo_plugin" => "GeoPlugin",
+            "kloudend" => "Kloudend",
+            "cloudflare" => "Cloudflare",
+            "maxmind" => "MaxMind",
+            other => panic!("unknown driver class for {other}"),
+        };
+        map.insert(
+            "driver_class".to_owned(),
+            Value::String(format!("Stevebauman\\Location\\Drivers\\{class}")),
+        );
     }
     out.insert("position".to_owned(), Value::Object(map));
     out

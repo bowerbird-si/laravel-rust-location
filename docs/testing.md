@@ -59,8 +59,8 @@ handle.assert_looked_up("192.0.2.42").assert_lookup_count(1);
 
 ### Matching order
 
-- `testing::fake` (and `LocationFake::new`) tries exact IP patterns first, then wildcard patterns (`*`) in lexical order.
-- `testing::fake_ordered` (and `LocationFake::ordered`) evaluates rules in exact insertion order, matching PHP's `Location::fake` array order.
+- `testing::fake` (and `LocationFake::new`) evaluates rules in exact insertion order (first matching rule wins), matching PHP's `Location::fake` array order.
+- `testing::fake_ordered` (and `LocationFake::ordered`) provides the same insertion-order evaluation from an explicit `Vec<FakeRule>`.
 - Unmatched IPs return `None`, and are still recorded in `handle.lookups()`.
 - `drivers()` continues forwarding to the underlying `LocationManager` while a fake is active.
 - Call `testing::restore().await?` to detach the fake and return to the configured driver chain.

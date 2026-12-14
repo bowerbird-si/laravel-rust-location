@@ -40,10 +40,12 @@ Assets protected by this package:
   `validate_ip` (rejecting control characters, zone IDs, `/`, `?`, `#`, `@`, `%`, and hostnames)
   before formatting the canonical IP into the URL path or query.
 - **Redirect pivoting:** Lookup requests disable redirects (`reqwest::redirect::Policy::none()`).
-  `MaxMindDriver::update` supports at most one HTTPS redirect handoff for presigned downloads; the
-  follow-up request enforces HTTPS, uses the same verified DNS dial policy, rejects any redirect
-  target that reflects the license key (raw or percent-encoded) or inherits a `{key}` path segment,
-  and omits `Authorization` and `Referer`.
+  `MaxMindDriver::update` supports at most one HTTPS redirect handoff for presigned downloads;
+  `{key}` template expansion is restricted strictly to path and query components (never scheme,
+  userinfo, host, or port), and the follow-up request enforces HTTPS, uses the same verified DNS
+  dial policy, rejects non-UTF-8 percent-encoded paths/queries, rejects any redirect target that
+  reflects the license key (raw or percent-encoded, checked on both UTF-8 and decoded octets) or
+  inherits a `{key}` path segment, and omits `Authorization` and `Referer`.
 - **Private-network dialing & DNS rebinding:** The default `ReqwestTransport` disables environment
   proxies (`no_proxy()`), validates literal IP URL hosts before dialing, and installs a custom
   `SafeDnsResolver` (`reqwest::dns::Resolve`) that resolves DNS via `tokio::net::lookup_host`,
@@ -85,7 +87,10 @@ Assets protected by this package:
 - All credentials (`SecretString`) wrap `zeroize::Zeroizing<String>`, redact to `"[REDACTED]"` in
   `Debug`, `Display`, and `Serialize`, and zeroize on drop.
 - `HttpDriverConfig`, `MaxMindConfig`, `LocationManager`, `LocationConfig`, and `MaxMindSettings`
-  omit credentials from `Debug`, `Display`, and `Serialize`.
+  omit credentials and custom endpoint URLs/hosts (`base_url`, `web_base_url`, `download_url`,
+  unvalidated `web_host`) from `Debug`, `Display`, and `Serialize`. `LocationRequest` and
+  `HttpResponse` use field-selective `Debug` implementations emitting header counts, status codes,
+  and body lengths instead of raw headers, presigned `Location` URLs, or response bodies.
 - `LocationError::Http` and `sanitize_error` retain only the URL origin (`scheme://host[:port]`)
   and a safe error category, omitting paths, query strings, fragments, userinfo, and raw response
   bodies.
@@ -94,24 +99,31 @@ Assets protected by this package:
 
 ### 4. Unbounded responses, timeouts, and archive / MMDB parsing
 
-- **Response size caps:** HTTP responses are streamed chunk by chunk with an explicit byte counter
-  and rejected with `LocationError::ResponseTooLarge` as soon as the limit is exceeded (default
-  1 MiB for JSON, 256 MiB for MaxMind archives, 512 MiB for extracted `.mmdb` databases).
-- **Deadlines and cancellation:** `ReqwestTransport` enforces `connect_timeout`, `read_timeout`,
-  `timeout`, and wraps the entire send + body stream in `tokio::time::timeout` capped by
-  `LocationManager`'s `total_timeout`, dropping the future and closing the socket on timeout.
+- **Response size caps:** The default transport streams HTTP responses chunk by chunk with an
+  explicit byte counter and rejects oversized bodies with `LocationError::ResponseTooLarge` as soon
+  as the limit is exceeded (default 1 MiB for JSON, 256 MiB for MaxMind archives, 512 MiB for
+  extracted `.mmdb` databases). `HttpConfig::send_request` also enforces `max_response_bytes` on
+  bodies returned by custom `HttpTransport` implementations before parsing.
+- **Deadlines and cancellation:** `LocationManager` bounds every driver future (including custom
+  drivers) by the remaining `total_timeout` via `tokio::time::timeout`. `ReqwestTransport` enforces
+  `connect_timeout`, `read_timeout`, `timeout`, and wraps the entire send + body stream in
+  `tokio::time::timeout`, dropping the future and closing the socket on timeout.
 - **Tar archive extraction (`extract_mmdb_archive`):** Accepts only validated relative directories
   and regular files; rejects symlinks, hardlinks, FIFOs, devices, path traversal (`..`, absolute
-  paths, `\`, `:`, NUL bytes), multiple `.mmdb` entries, zero `.mmdb` entries, oversized entries,
-  non-zero trailing bytes after tar EOF, and gzip decompression bombs (draining through the gzip
-  trailer to verify CRC32).
+  paths including `/`, `\`, `:`, NUL bytes), multiple `.mmdb` entries, zero `.mmdb` entries,
+  oversized entries, non-zero trailing bytes after tar EOF, extra concatenated gzip members or
+  trailing compressed-stream suffixes (verifying full input consumption on `bufread::GzDecoder`),
+  and gzip decompression bombs (draining through the gzip trailer to verify CRC32).
 - **Atomic installation & sidecar hardening (`LocalMaxMindDatabase`):** Validates candidate bytes
-  with `maxminddb::Reader::from_source` + `Reader::verify()` and checks `database_type` against
-  `local_type` before writing a private temporary file in the destination directory and atomically
-  renaming it under an exclusive `.lock` advisory file lock (`std::fs::File::lock`). On Unix,
-  `.lock`, `.version`, and local `.mmdb` opens refuse symlinks (`O_NOFOLLOW`) and require regular
-  files. Sidecar `.version` records both shared-storage version/timestamp and SHA-256 content
-  digest. Note that `Reader::verify()` runs synchronously under the `.lock` lock.
+  with `verify_mmdb_bytes` (`maxminddb::Reader::from_source` + `Reader::verify()` + `database_type`
+  check) on Tokio's blocking thread pool before writing a private temporary file in the destination
+  directory and atomically renaming it under an async deadline-aware `.lock` advisory file lock
+  (`File::try_lock` with yielding retries, never blocking runtime workers). Shared-storage awaits
+  are bounded by the remaining lookup deadline and fall back to an existing local `.mmdb` when
+  storage stalls. Newly created cache directories receive `0700` permissions via `DirBuilder`,
+  while existing parent directories retain their permissions untouched. On Unix, `.lock`,
+  `.version`, and local `.mmdb` opens refuse symlinks and non-regular files (`O_NOFOLLOW | O_NONBLOCK`).
+  Sidecar `.version` records both shared-storage version/timestamp and SHA-256 content digest.
 - **Binary `.mmdb` parsing:** Delegated to the pure-Rust ISC-licensed `maxminddb` crate (default
   features, `#![forbid(unsafe_code)]` in our workspace).
 

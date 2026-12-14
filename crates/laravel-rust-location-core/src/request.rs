@@ -2,6 +2,7 @@
 //!
 //! Corresponds to PHP's `Stevebauman\Location\Request`.
 
+use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 
 use http::HeaderMap;
@@ -16,7 +17,7 @@ use crate::http_client::validate_ip;
 /// `X-Real-IP`, or `CF-Connecting-IP`. Populate [`Self::ip`] from your framework's trusted-proxy
 /// IP resolver (for example `request.ip()` in Laravel for Rust) and [`Self::peer_addr`] from the
 /// direct socket peer.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 #[non_exhaustive]
 pub struct LocationRequest {
     /// Explicit or framework-resolved client IP address to geolocate.
@@ -28,6 +29,17 @@ pub struct LocationRequest {
     /// Explicit opt-in indicating that a trusted upstream proxy already verified the request headers.
     /// Defaults to `false`.
     pub trusted_proxy: bool,
+}
+
+impl fmt::Debug for LocationRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LocationRequest")
+            .field("ip", &self.ip)
+            .field("header_count", &self.headers.len())
+            .field("peer_addr", &self.peer_addr)
+            .field("trusted_proxy", &self.trusted_proxy)
+            .finish()
+    }
 }
 
 impl LocationRequest {

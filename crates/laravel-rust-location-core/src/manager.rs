@@ -299,10 +299,15 @@ impl LocationManager {
 
     async fn lookup_with_ctx(&self, ctx: &LookupContext, req: LocationRequest) -> Option<Position> {
         for driver in self.drivers() {
-            if ctx.is_expired() {
-                break;
-            }
-            if let Ok(Some(mut pos)) = driver.lookup(ctx, &req).await
+            let lookup_result = match ctx.remaining() {
+                Some(rem) if rem.is_zero() => break,
+                Some(rem) => match tokio::time::timeout(rem, driver.lookup(ctx, &req)).await {
+                    Ok(res) => res,
+                    Err(_) => break,
+                },
+                None => driver.lookup(ctx, &req).await,
+            };
+            if let Ok(Some(mut pos)) = lookup_result
                 && !pos.is_empty()
                 && !ctx.is_expired()
             {

@@ -102,14 +102,14 @@ Every deliberate difference is recorded as a `diverged` row in [`parity.toml`](p
 
 - **Testing mode defaults to disabled (`request.testing_default`):** `testing_enabled` defaults to `false` with `testing_ip = None`. Opt in explicitly with `LOCATION_TESTING=true` and `LOCATION_TESTING_IP`.
 - **Cloudflare driver requires trusted proxy verification (`driver.cloudflare.trusted_proxy`):** `CloudflareDriver` refuses `CF-IP*` headers unless the direct peer matches `CloudflareConfig::trusted_proxies` (`LOCATION_CLOUDFLARE_TRUSTED_PROXIES`), or `trust_all_proxies` / `LocationRequest::trusted_proxy` is explicitly enabled, rejects repeated `CF-*` values, and requires a two-letter ASCII country code excluding `XX`.
-- **IPinfo uses HTTPS (`driver.ip_info`):** `IpInfoDriver` defaults to `https://ipinfo.io` and requires HTTPS whenever a token is configured.
+- **HTTPS, redirect, and archive hardening (`driver.ip_info`):** `IpInfoDriver` defaults to `https://ipinfo.io` and requires HTTPS whenever a token is configured. All credential-bearing endpoints and MaxMind downloads require HTTPS, outbound lookups block IANA special-purpose IP ranges and disable redirects, and archive extraction enforces complete single-member gzip and safe tar validation.
 - **Typed `Position` struct (`position.custom_class`):** Rust returns a typed `Position` struct rather than instantiating a configured subclass name. Wrap a `Driver` to customize or enrich returned positions.
 - **Primary replacement preserves fallbacks (`manager.set_driver`):** `LocationManager::set_driver` swaps the primary driver while retaining configured fallbacks and reflecting the replacement in `drivers()`.
 - **Immutable driver chains (`manager.set_default_driver`):** Rust builds driver chains through `LocationManager::builder` or `LocationServiceProvider` and swaps the primary driver with `set_driver` rather than re-reading mutable global configuration.
 - **No runtime `Macroable` injection (`manager.macroable`):** Extend lookup behaviour with custom `Driver` implementations or extension traits.
 - **Standard `http::HeaderMap` (`request.get_header`):** `LocationRequest::headers` exposes `http::HeaderMap` directly instead of a PHP accessor with a caller-supplied default.
 - **Typed `Driver::lookup` (`http.process`):** Rust HTTP drivers return `Result<Option<Position>, LocationError>` directly from `lookup` rather than an untyped intermediate map.
-- **Typed MaxMind web options (`driver.maxmind.web_options`):** `MaxMindConfig` exposes typed `web_host`, `web_base_url`, `locales`, `http`, and `license_key` fields instead of an untyped Guzzle options array or duplicate license key path.
+- **Typed MaxMind web options (`driver.maxmind.web_options`):** `MaxMindConfig` exposes typed `web_host`, `web_base_url`, `locales`, `http`, and `license_key` fields instead of an untyped MaxMind GeoIP2 client options array or duplicate license key path.
 - **Environment and struct configuration (`provider.publish_config`):** Laravel for Rust packages read environment variables and typed `LocationConfig` structs instead of publishing a PHP `config/location.php` file.
 
 ## Installation and configuration
@@ -136,7 +136,7 @@ Read the [documentation](docs/index.md) for [getting started](docs/getting-start
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-21 tests · 66 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
+27 tests · 66 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

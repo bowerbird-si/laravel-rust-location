@@ -22,11 +22,14 @@ const IP_API_FIELDS: &str = "status,message,country,countryCode,region,regionNam
 
 /// Shared configuration for the eight built-in HTTP geolocation drivers.
 ///
-/// Credentials are stored in [`SecretString`] and omitted from [`fmt::Debug`] and [`Serialize`].
+/// Custom endpoints and credentials are omitted from [`fmt::Debug`] (emitting presence flags only)
+/// and from [`Serialize`].
 #[derive(Clone, Default, Serialize)]
 #[non_exhaustive]
 pub struct HttpDriverConfig {
     /// Optional custom base URL (may include a path prefix). Empty uses the provider default.
+    /// Omitted from formatting and serialization because custom endpoints may embed secrets.
+    #[serde(skip_serializing)]
     pub base_url: Option<String>,
     /// Optional provider API token. Omitted from formatting and serialization.
     #[serde(skip_serializing)]
