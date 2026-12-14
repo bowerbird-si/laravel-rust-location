@@ -113,7 +113,7 @@ impl fmt::Debug for MaxMindSettings {
                 &self.web_user_id.as_ref().is_some_and(|s| !s.is_empty()),
             )
             .field("locales", &self.locales)
-            .field("web_host", &safe_web_host_debug(&self.web_host))
+            .field("has_web_host", &!self.web_host.is_empty())
             .field("has_web_base_url", &self.web_base_url.is_some())
             .field("local_type", &self.local_type)
             .field("local_path", &self.local_path)
@@ -122,14 +122,6 @@ impl fmt::Debug for MaxMindSettings {
             .field("storage_path", &self.storage_path)
             .field("storage_ttl", &self.storage_ttl)
             .finish()
-    }
-}
-
-fn safe_web_host_debug(raw: &str) -> &str {
-    if raw.contains(['/', '?', '#', '@']) || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        "[REDACTED]"
-    } else {
-        raw
     }
 }
 

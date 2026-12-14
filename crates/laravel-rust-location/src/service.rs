@@ -78,6 +78,9 @@ impl Location {
     /// In HTTP route handlers, prefer [`Self::get_for_request`] so the framework's
     /// trusted-proxy client IP and request headers are forwarded.
     pub async fn get(&self, ip: Option<&str>) -> Option<Position> {
+        if let Some(fake) = self.active_fake() {
+            return fake.get(ip);
+        }
         let effective = ip.filter(|s| !s.is_empty()).or_else(|| {
             if self.inner.config.testing_enabled {
                 self.inner.config.testing_ip.as_deref()
@@ -85,9 +88,6 @@ impl Location {
                 None
             }
         });
-        if let Some(fake) = self.active_fake() {
-            return fake.get(effective);
-        }
         self.inner.manager.get(effective).await
     }
 

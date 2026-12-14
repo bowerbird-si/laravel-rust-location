@@ -195,14 +195,25 @@ impl CloudflareDriver {
             return false;
         };
         let canonical = ip.to_canonical();
-        let mapped_v6 = match canonical {
-            IpAddr::V4(v4) => Some(IpAddr::V6(v4.to_ipv6_mapped())),
-            IpAddr::V6(_) => None,
-        };
-        self.config.trusted_proxies.iter().any(|net| {
-            net.contains(&ip) || net.contains(&canonical) || mapped_v6.is_some_and(|v6| net.contains(&v6))
-        })
+        self.config
+            .trusted_proxies
+            .iter()
+            .any(|net| net_contains_peer(*net, ip, canonical))
     }
+}
+
+fn net_contains_peer(net: IpNet, peer: IpAddr, canonical: IpAddr) -> bool {
+    if net.contains(&peer) || net.contains(&canonical) {
+        return true;
+    }
+    if let (IpNet::V6(v6net), IpAddr::V4(v4)) = (net, canonical)
+        && let Some(v4_prefix) = v6net.prefix_len().checked_sub(96)
+        && let Some(mapped_v4) = v6net.addr().to_ipv4_mapped()
+        && let Ok(v4_net) = Ipv4Net::new(mapped_v4, v4_prefix)
+    {
+        return v4_net.trunc().contains(&v4);
+    }
+    false
 }
 
 impl Driver for CloudflareDriver {

@@ -137,11 +137,11 @@ impl Position {
         ];
         for (key, value, omit_when_unset) in pairs {
             match value {
-                Some(s) if !s.is_empty() => {
+                Some(s) => {
                     map.insert(key.to_owned(), Value::String(s.to_owned()));
                 }
-                _ if omit_when_unset => {}
-                _ => {
+                None if omit_when_unset => {}
+                None => {
                     map.insert(key.to_owned(), Value::Null);
                 }
             }

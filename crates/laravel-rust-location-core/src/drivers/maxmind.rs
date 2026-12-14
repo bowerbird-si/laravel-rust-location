@@ -151,7 +151,7 @@ impl fmt::Debug for MaxMindConfig {
                 &self.web_user_id.as_ref().is_some_and(|s| !s.is_empty()),
             )
             .field("locales", &self.locales)
-            .field("web_host", &safe_web_host_debug(&self.web_host))
+            .field("has_web_host", &!self.web_host.is_empty())
             .field("has_web_base_url", &self.web_base_url.is_some())
             .field("local_type", &self.local_type)
             .field("local_path", &self.local_path)
@@ -160,14 +160,6 @@ impl fmt::Debug for MaxMindConfig {
             .field("storage_path", &self.storage_path)
             .field("storage_ttl", &self.storage_ttl)
             .finish()
-    }
-}
-
-fn safe_web_host_debug(raw: &str) -> &str {
-    if raw.contains(['/', '?', '#', '@']) || raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        "[REDACTED]"
-    } else {
-        raw
     }
 }
 
@@ -936,6 +928,13 @@ pub fn extract_mmdb_archive(archive_bytes: &[u8], max_db_bytes: u64) -> Result<B
 
 fn expand_download_template(template: &str, license_key: &str) -> Result<Url, LocationError> {
     if template.contains("{key}") {
+        if let Some((_, fragment)) = template.split_once('#')
+            && fragment.contains("{key}")
+        {
+            return Err(LocationError::UnsafeUrl {
+                operation: "reject license key in URL fragment",
+            });
+        }
         let Some((scheme, rest)) = template.split_once("://") else {
             return Err(LocationError::UnsafeUrl {
                 operation: "validate download URL template",
@@ -962,7 +961,9 @@ fn expand_download_template(template: &str, license_key: &str) -> Result<Url, Lo
         }
     }
     let expanded = template.replace("{key}", &query_escape(license_key));
-    validate_endpoint(&expanded, true)
+    let mut url = validate_endpoint(&expanded, true)?;
+    url.set_fragment(None);
+    Ok(url)
 }
 
 fn is_safe_tar_path(path: &str) -> bool {

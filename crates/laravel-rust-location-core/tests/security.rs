@@ -303,15 +303,15 @@ fn secret_redaction_across_debug_display_json_and_urls() {
     let mm_cfg = MaxMindConfig::new()
         .with_license_key(secret)
         .with_web_user_id("acct-secret-id")
-        .with_web_host("user:host-secret-ccc@geoip.example.test/path-secret-ddd?q=1")
+        .with_web_host(r"geoip.example.test\backslash-secret-ccc")
         .with_web_base_url("https://geoip.example.test/web-path-eee?sig=web-query-fff")
         .with_download_url("https://download.example.test/dl-path-ggg?sig=dl-query-hhh&license_key={key}");
     let mm_dbg = format!("{mm_cfg:?}");
     for needle in [
         secret,
         "acct-secret-id",
-        "host-secret-ccc",
-        "path-secret-ddd",
+        "backslash-secret-ccc",
+        "geoip.example.test",
         "web-path-eee",
         "web-query-fff",
         "dl-path-ggg",
@@ -436,7 +436,7 @@ async fn cloudflare_trusted_proxy_and_header_hardening() {
             .await
             .is_ok()
     );
-    let v6_mapped_peer = base_req.with_peer_addr("[::ffff:192.0.2.5]:443");
+    let v6_mapped_peer = base_req.clone().with_peer_addr("[::ffff:192.0.2.5]:443");
     assert!(
         mapped_driver
             .lookup(&LookupContext::new(), &v6_mapped_peer)
@@ -447,6 +447,20 @@ async fn cloudflare_trusted_proxy_and_header_hardening() {
         parse_trusted_proxies(["::ffff:192.0.2.0/64"]),
         Err(LocationError::InvalidConfig { .. })
     ));
+
+    // IPv6-only networks (::/0, ::/64) must NEVER match native IPv4 peers.
+    for v6_cidr in ["::/0", "::/64"] {
+        let (v6_only, _) = parse_trusted_proxies([v6_cidr]).expect("parse v6 CIDR");
+        let v6_driver = CloudflareDriver::new(CloudflareConfig::new().with_trusted_proxies(v6_only));
+        let native_v4 = base_req.clone().with_peer_addr("192.0.2.5:443");
+        assert!(
+            matches!(
+                v6_driver.lookup(&LookupContext::new(), &native_v4).await,
+                Err(LocationError::UntrustedProxy { driver: "cloudflare" })
+            ),
+            "IPv6-only CIDR {v6_cidr} must not trust native IPv4 peer"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1210,10 +1224,11 @@ async fn maxmind_redirect_non_utf8_and_key_in_authority_rejected_before_transpor
         "follow-up request must never be sent"
     );
 
-    // 2. `{key}` in host or userinfo is rejected before the transport receives any request.
+    // 2. `{key}` in host, userinfo, or fragment is rejected before the transport receives any request.
     for bad_template in [
         "https://{key}.example.test/archive.tar.gz",
         "https://user:{key}@example.test/archive.tar.gz",
+        "https://download.example.test/archive.tar.gz#{key}",
     ] {
         let authority_calls = Arc::new(AtomicUsize::new(0));
         let authority_calls_clone = Arc::clone(&authority_calls);
@@ -1263,6 +1278,68 @@ async fn maxmind_redirect_non_utf8_and_key_in_authority_rejected_before_transpor
         .expect_err("country mode without download_url must fail");
     assert!(matches!(err, LocationError::InvalidConfig { .. }));
     assert_eq!(country_calls.load(Ordering::SeqCst), 0);
+
+    // 4. Stalled shared-storage publication during update() times out promptly and releases the lock.
+    let city_bytes = synthetic_city_mmdb();
+    let archive_bytes = Bytes::from(common::build_tar_gz(&[("city.mmdb", &city_bytes)]));
+    let dl_transport = Arc::new(FnTransport(move |_req: HttpRequest| {
+        Ok(HttpResponse::new(200, archive_bytes.clone()))
+    }));
+    let stalled_path = dir.path().join("stalled-pub/GeoLite2-City.mmdb");
+    let stalled_updater = MaxMindDriver::new(
+        MaxMindConfig::new()
+            .with_local_path(&stalled_path)
+            .with_license_key("secret-dl-key")
+            .with_storage_disk(Arc::new(StalledDisk))
+            .with_http(
+                HttpConfig::default()
+                    .with_timeout(Duration::from_millis(80))
+                    .with_transport(dl_transport),
+            ),
+    );
+    let start = std::time::Instant::now();
+    let err = stalled_updater
+        .update()
+        .await
+        .expect_err("stalled shared-storage publication must time out");
+    assert!(
+        matches!(err, LocationError::Timeout { .. }),
+        "unexpected err: {err:?}"
+    );
+    assert!(
+        start.elapsed() < Duration::from_millis(400),
+        "stalled publication exceeded timeout: {:?}",
+        start.elapsed()
+    );
+    // Lock must be released after timeout so a subsequent local install succeeds immediately.
+    let follow_cache =
+        LocalMaxMindDatabase::from_config(&MaxMindConfig::new().with_local_path(&stalled_path));
+    follow_cache
+        .install_bytes(Bytes::from(city_bytes))
+        .await
+        .expect("lock must be released after timed-out publish");
+
+    // 5. Timed-out install_bytes_with_context never overwrites an existing DB or .version after timeout.
+    let existing_path = dir.path().join("protected/GeoLite2-City.mmdb");
+    let existing_cache =
+        LocalMaxMindDatabase::from_config(&MaxMindConfig::new().with_local_path(&existing_path));
+    existing_cache
+        .install_bytes(Bytes::from(synthetic_city_mmdb()))
+        .await
+        .expect("seed existing db");
+    let orig_bytes = fs::read(&existing_path).expect("read orig db");
+    let orig_ver = fs::read(dir.path().join("protected/GeoLite2-City.mmdb.version")).expect("read orig ver");
+    let expired_ctx = LookupContext::with_timeout(Duration::ZERO);
+    let err = existing_cache
+        .install_bytes_with_context(&expired_ctx, Bytes::from(synthetic_city_mmdb()))
+        .await
+        .expect_err("expired context must time out");
+    assert!(matches!(err, LocationError::Timeout { .. }));
+    assert_eq!(fs::read(&existing_path).expect("read db"), orig_bytes);
+    assert_eq!(
+        fs::read(dir.path().join("protected/GeoLite2-City.mmdb.version")).expect("read ver"),
+        orig_ver
+    );
 }
 
 struct SlowCustomDriver(Duration);
@@ -1415,12 +1492,12 @@ fn position_and_fake_php_parity_boundaries() {
             .as_deref(),
         Some("LO")
     );
+    let empty_hit = localhost_fake.get(Some("")).expect("empty string");
+    assert_eq!(empty_hit.country_code.as_deref(), Some("EM"));
+    assert_eq!(empty_hit.ip.as_deref(), Some(""));
     assert_eq!(
-        localhost_fake
-            .get(Some(""))
-            .expect("empty string")
-            .country_code
-            .as_deref(),
-        Some("EM")
+        empty_hit.to_php_map().get("ip"),
+        Some(&Value::String(String::new())),
+        "explicit empty IP must be preserved in to_php_map()"
     );
 }

@@ -167,12 +167,12 @@ impl LocalMaxMindDatabase {
     }
 
     /// Validates and installs `mmdb_bytes`, bounding lock acquisition, verification, and shared
-    /// storage publishing by `ctx`.
+    /// storage publishing by `ctx` (or `http.timeout` / 3s default when `ctx` has no deadline).
     ///
     /// # Errors
     ///
     /// Returns [`LocationError::InvalidConfig`] if `local_path` is empty,
-    /// [`LocationError::Timeout`] if `ctx` expires before completion, or
+    /// [`LocationError::Timeout`] if the deadline expires before completion, or
     /// [`LocationError::DatabaseInvalid`] if validation, locking, replacement, or publishing fails.
     pub async fn install_bytes_with_context(
         &self,
@@ -184,17 +184,30 @@ impl LocalMaxMindDatabase {
                 message: "MaxMind local path is required".to_owned(),
             });
         }
+        let effective_ctx = if ctx.remaining().is_some() {
+            ctx.clone()
+        } else {
+            LookupContext::with_timeout(self.storage_timeout)
+        };
         let dir = self.directory();
         create_private_dir(&dir)?;
         let lock_path = sidecar_path(&self.path, ".lock");
-        let _lock = acquire_file_lock(lock_path, true, ctx).await?;
+        let _lock = acquire_file_lock(lock_path, true, &effective_ctx).await?;
 
-        let digest = sha256_hex(&mmdb_bytes);
-        self.store_verified_async(ctx, mmdb_bytes.clone()).await?;
+        let (temp, digest) = self
+            .prepare_verified_temp_async(&effective_ctx, mmdb_bytes.clone())
+            .await?;
+        if effective_ctx.is_expired() {
+            return Err(LocationError::Timeout {
+                operation: "install database",
+            });
+        }
+        // Commit the live rename and version invalidation synchronously while `_lock` is held.
+        self.commit_prepared_temp(temp)?;
 
         if let Some(disk) = &self.disk {
             if let Err(err) = await_with_context(
-                ctx,
+                &effective_ctx,
                 "publish shared database",
                 disk.write(&self.storage_path, mmdb_bytes),
             )
@@ -204,7 +217,7 @@ impl LocalMaxMindDatabase {
                 return Err(err);
             }
             let version = match await_with_context(
-                ctx,
+                &effective_ctx,
                 "read published database version",
                 disk.version(&self.storage_path),
             )
@@ -309,8 +322,13 @@ impl LocalMaxMindDatabase {
                     message: "failed to read shared database".to_owned(),
                 },
             })?;
-            let digest = sha256_hex(&data);
-            self.store_verified_async(ctx, data).await?;
+            let (temp, digest) = self.prepare_verified_temp_async(ctx, data).await?;
+            if ctx.is_expired() {
+                return Err(LocationError::Timeout {
+                    operation: "refresh database",
+                });
+            }
+            self.commit_prepared_temp(temp)?;
             let stored_version = match remote_version {
                 Some(v) => format!("{v}:{digest}"),
                 None => digest,
@@ -326,10 +344,14 @@ impl LocalMaxMindDatabase {
         result
     }
 
-    async fn store_verified_async(&self, ctx: &LookupContext, data: Bytes) -> Result<(), LocationError> {
+    async fn prepare_verified_temp_async(
+        &self,
+        ctx: &LookupContext,
+        data: Bytes,
+    ) -> Result<(tempfile::NamedTempFile, String), LocationError> {
         let this = self.clone();
         let fut = async move {
-            tokio::task::spawn_blocking(move || this.store_verified_sync(&data))
+            tokio::task::spawn_blocking(move || this.prepare_verified_temp_sync(&data))
                 .await
                 .map_err(|_| LocationError::DatabaseInvalid {
                     message: "database verification task failed".to_owned(),
@@ -338,7 +360,10 @@ impl LocalMaxMindDatabase {
         await_with_context(ctx, "verify database", fut).await
     }
 
-    fn store_verified_sync(&self, data: &[u8]) -> Result<(), LocationError> {
+    fn prepare_verified_temp_sync(
+        &self,
+        data: &[u8],
+    ) -> Result<(tempfile::NamedTempFile, String), LocationError> {
         if (data.len() as u64) > self.max_bytes {
             return Err(LocationError::DatabaseInvalid {
                 message: "candidate database exceeds maximum size".to_owned(),
@@ -346,6 +371,7 @@ impl LocalMaxMindDatabase {
         }
 
         verify_mmdb_bytes(data, self.local_type)?;
+        let digest = sha256_hex(data);
 
         let dir = self.directory();
         let mut temp = tempfile::Builder::new()
@@ -360,6 +386,10 @@ impl LocalMaxMindDatabase {
                 message: "failed to write temporary database file".to_owned(),
             })?;
 
+        Ok((temp, digest))
+    }
+
+    fn commit_prepared_temp(&self, temp: tempfile::NamedTempFile) -> Result<(), LocationError> {
         if self.disk.is_some() {
             let ver_path = sidecar_path(&self.path, ".version");
             if let Err(err) = fs::remove_file(&ver_path)

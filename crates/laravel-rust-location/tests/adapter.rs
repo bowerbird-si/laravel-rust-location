@@ -248,7 +248,7 @@ fn config_defaults_environment_validation_and_redaction() {
     // Redaction across Debug and JSON serialization, including custom URLs and unvalidated web_host
     // on both direct MaxMindSettings and nested LocationConfig.
     let mut cfg_with_urls = cfg.clone();
-    cfg_with_urls.maxmind.web_host = "user:host-secret-111@geoip.example.test/host-path-222?q=1".to_owned();
+    cfg_with_urls.maxmind.web_host = r"geoip.example.test\host-backslash-111".to_owned();
     cfg_with_urls.maxmind.web_base_url =
         Some("https://geoip.example.test/web-path-333?sig=web-query-444".to_owned());
     cfg_with_urls.maxmind.download_url =
@@ -263,8 +263,8 @@ fn config_defaults_environment_validation_and_redaction() {
         "secret-ipinfo-tok",
         "secret-mm-license",
         "secret-mm-uid",
-        "host-secret-111",
-        "host-path-222",
+        "host-backslash-111",
+        "geoip.example.test",
         "web-path-333",
         "web-query-444",
         "dl-path-555",
@@ -459,6 +459,28 @@ async fn testing_fake_works_in_testing_and_is_rejected_in_production() {
 
         testing::restore().await.expect("restore ok");
         assert!(handle.lookups().is_empty());
+
+        // Forward original None vs Some("") verbatim to installed fake.
+        let empty_handle = testing::fake([
+            ("127.0.0.1", Position::new().with_country_code("LO")),
+            ("", Position::new().with_country_code("EM")),
+        ])
+        .await
+        .expect("install empty/localhost fake");
+        assert_eq!(
+            get(None)
+                .await
+                .expect("get none")
+                .expect("localhost")
+                .country_code
+                .as_deref(),
+            Some("LO")
+        );
+        let empty_pos = get(Some("")).await.expect("get empty").expect("empty ip");
+        assert_eq!(empty_pos.country_code.as_deref(), Some("EM"));
+        assert_eq!(empty_pos.ip.as_deref(), Some(""));
+        empty_handle.assert_looked_up("127.0.0.1").assert_looked_up("");
+        testing::restore().await.expect("restore empty fake");
     })
     .await;
 
