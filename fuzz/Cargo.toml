@@ -1,0 +1,56 @@
+[package]
+name = "laravel-rust-location-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+http = "1"
+laravel-rust-location-core = { path = "../crates/laravel-rust-location-core" }
+libfuzzer-sys = "0.4"
+url = "2"
+
+[[bin]]
+name = "parse_driver_responses"
+path = "fuzz_targets/parse_driver_responses.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cloudflare_headers"
+path = "fuzz_targets/cloudflare_headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "maxmind_db"
+path = "fuzz_targets/maxmind_db.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "maxmind_web_json"
+path = "fuzz_targets/maxmind_web_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "extract_mmdb_archive"
+path = "fuzz_targets/extract_mmdb_archive.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "validate_ip"
+path = "fuzz_targets/validate_ip.rs"
+test = false
+doc = false
+bench = false

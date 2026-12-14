@@ -36,7 +36,7 @@ Follows [stevebauman/location](https://github.com/stevebauman/location) 7.8.2 (c
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| partial | 46 | 0 | 0 | 46 | 66 | 2026-12-14 |
+| partial | 46 | 32 | 10 | 4 | 66 | 2026-12-14 |
 
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-rust-location/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
@@ -55,13 +55,17 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-location/blob/main/
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
 | `laravel-rust-location` | none | — | — | 1.99 |
+| `laravel-rust-location-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-1 tests · 66 PHP fixtures (counted by `kit readme`)
+13 tests · 66 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
+## Related packages
+
+- [`laravel-go-location`](https://github.com/bowerbird-si/laravel-go-location): the Go version of this package.
 <!-- /kit:related -->
 
 ## Contributing

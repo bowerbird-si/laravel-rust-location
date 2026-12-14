@@ -5,13 +5,13 @@ schema = 1
 [upstream]
 package = "stevebauman/location"
 version = "7.8.2"
-commit = "c6e679bea60ed87d5dc2958bad439eccf262f7e4"     # the full commit SHA of that release
+commit = "c6e679bea60ed87d5dc2958bad439eccf262f7e4"
 license = "MIT"
 url = "https://github.com/stevebauman/location"
 
 [fixtures]
-# The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
-# copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
+# The fixtures come from their owner, the Go port of stevebauman/location.
+# `scripts/kit parity sync` copies them into `path`; ability ids are shared.
 count = 66
 source = "github.com/bowerbird-si/laravel-go-location@210da3f98120ce914a2bc15a0537c21dbdc76b76:conformance/fixtures"
 path = "conformance/fixtures"
@@ -20,122 +20,190 @@ path = "conformance/fixtures"
 level = "partial"
 verified = 2026-12-14
 
-# The ability rows come from the owner: `scripts/kit parity sync` adds them as planned rows. Set each
-# row's status and tests for this port; the ids stay the owner's.
-
 [[ability]]
 id = "position.make"
 upstream = "Position::make(array $attributes = [])"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/position.json#position-make-camel",
+  "conformance/fixtures/position.json#position-make-snake",
+  "conformance/fixtures/position.json#position-make-unknown-ignored",
+]
 
 [[ability]]
 id = "position.is_empty"
 upstream = "Position::isEmpty()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/position.json#position-is-empty-only-ip-driver",
+  "conformance/fixtures/position.json#position-is-empty-with-iso-code",
+  "conformance/fixtures/position.json#position-is-empty-blank-strings",
+]
 
 [[ability]]
 id = "position.to_array"
 upstream = "Position::toArray()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/position.json#position-to-array-defaults",
+]
 
 [[ability]]
 id = "position.custom_class"
 upstream = "config('location.position')"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Rust uses a typed Position struct rather than runtime PHP class instantiation; callers extend or enrich positions by wrapping a Driver."
 
 [[ability]]
 id = "manager.get"
 upstream = "LocationManager::get(?string $ip = null)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-all-drivers-fail",
+]
 
 [[ability]]
 id = "manager.fallback_chain"
 upstream = "Driver::fallback(Driver $handler) and config('location.fallbacks')"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-fallback-on-http-error",
+  "conformance/fixtures/manager_and_fake.json#manager-fallback-on-empty-json",
+]
 
 [[ability]]
 id = "manager.set_driver"
 upstream = "LocationManager::setDriver(Driver $driver)"
-status = "planned"
+status = "diverged"
 core = true
+reason = "Rust LocationManager::set_driver swaps the primary driver while preserving configured fallbacks and updating drivers() to reflect the replacement."
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::manager_set_driver_update_and_fake_forwarding",
+]
 
 [[ability]]
 id = "manager.set_default_driver"
 upstream = "LocationManager::setDefaultDriver()"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Rust builds driver chains through LocationManager::builder or LocationServiceProvider and swaps the primary driver with set_driver rather than re-reading mutable global configuration."
 
 [[ability]]
 id = "exception.location"
 upstream = "Exceptions\\LocationException base exception hierarchy"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::ip_validation_and_token_encoding",
+  "crates/laravel-rust-location-core/tests/security.rs::reqwest_transport_blocks_loopback_redirects_oversized_and_timeouts",
+]
 
 [[ability]]
 id = "manager.drivers"
 upstream = "LocationManager::drivers()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-drivers-order",
+]
 
 [[ability]]
 id = "manager.driver_not_found"
 upstream = "DriverDoesNotExistException when configured driver does not exist"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-driver-not-found",
+]
 
 [[ability]]
 id = "manager.resolve_request_using"
 upstream = "LocationManager::resolveRequestUsing(callable $callback)"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-resolve-request-using",
+]
 
 [[ability]]
 id = "manager.total_timeout"
 upstream = "config('location.total_timeout') and Deadline budget across fallbacks"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#total-timeout-none-preserves-options",
+  "conformance/fixtures/manager_and_fake.json#total-timeout-caps-zero-http-timeout",
+  "conformance/fixtures/manager_and_fake.json#total-timeout-zero-skips-drivers",
+]
 
 [[ability]]
 id = "manager.macroable"
 upstream = "LocationManager::macro() (Illuminate Macroable)"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Rust does not support runtime method injection via PHP Macroable; callers extend behaviour with custom Driver implementations or extension traits."
 
 [[ability]]
 id = "request.explicit_ip"
 upstream = "LocationRequest::setIp(?string $ip) explicit IP override"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-explicit-ip-overrides-testing",
+]
 
 [[ability]]
 id = "request.client_ip"
 upstream = "LocationRequest::getIp() client IP from HTTP request"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-client-ip-when-testing-disabled",
+]
 
 [[ability]]
 id = "request.testing_ip"
 upstream = "config('location.testing.enabled') and config('location.testing.ip')"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#manager-testing-ip-enabled",
+]
 
 [[ability]]
 id = "request.testing_default"
 upstream = "config('location.testing.enabled') default value"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Defaults testing_enabled to false with no testing IP so deployments opt in explicitly before overriding visitor IP addresses."
 
 [[ability]]
 id = "request.get_header"
 upstream = "Request::getHeader(?string $key = null, string|array|null $default = null)"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Rust exposes request headers directly on LocationRequest::headers (http::HeaderMap) rather than a PHP accessor with a caller-supplied default."
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::cloudflare_trusted_proxy_and_header_hardening",
+]
 
 [[ability]]
 id = "request.trusted_proxies"
@@ -146,140 +214,266 @@ core = true
 [[ability]]
 id = "fake.exact_ip"
 upstream = "Location::fake(array $responses) exact IP lookup and default fallback"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::manager_set_driver_update_and_fake_forwarding",
+  "conformance/fixtures/manager_and_fake.json#fake-exact-match",
+  "conformance/fixtures/manager_and_fake.json#fake-unmatched-returns-false",
+  "conformance/fixtures/manager_and_fake.json#fake-empty-returns-false",
+]
 
 [[ability]]
 id = "fake.wildcard_ip"
 upstream = "LocationFake::get() wildcard '*' IP matching"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/manager_and_fake.json#fake-wildcard-match",
+  "conformance/fixtures/manager_and_fake.json#fake-wildcard-ipv6",
+]
 
 [[ability]]
 id = "fake.forwards_manager"
 upstream = "LocationFake forwards non-get calls such as drivers() to LocationManager"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::manager_set_driver_update_and_fake_forwarding",
+]
 
 [[ability]]
 id = "http.options"
 upstream = "config('location.http.timeout'), connect_timeout, JSON accept, and failure fallback"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::reqwest_transport_blocks_loopback_redirects_oversized_and_timeouts",
+  "conformance/fixtures/http_drivers.json#ipapi-http-500-returns-false",
+  "conformance/fixtures/http_drivers.json#ipapi-empty-json-returns-false",
+]
 
 [[ability]]
 id = "http.custom_client"
 upstream = "HttpDriver::resolveHttpBy(Closure $callback)"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_web_auth_redaction_and_local_type_validation",
+]
 
 [[ability]]
 id = "http.process"
 upstream = "HttpDriver::process(Request $request)"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Rust HTTP drivers implement Driver::lookup returning a typed Result<Option<Position>, LocationError> directly rather than an untyped Fluent map."
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::credential_bearing_requests_require_https",
+  "crates/laravel-rust-location-core/tests/security.rs::reqwest_transport_blocks_loopback_redirects_oversized_and_timeouts",
+]
 
 [[ability]]
 id = "driver.ip_api"
 upstream = "Drivers\\IpApi URL and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#ipapi-url-default",
+  "conformance/fixtures/http_drivers.json#ipapi-hydrate-full",
+  "conformance/fixtures/http_drivers.json#ipapi-hydrate-null-coords",
+  "conformance/fixtures/http_drivers.json#ipapi-ipv6-url-and-hydrate",
+]
 
 [[ability]]
 id = "driver.ip_api_pro"
 upstream = "Drivers\\IpApiPro HTTPS URL with location.ip_api.token and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#ipapipro-url-with-token",
+  "conformance/fixtures/http_drivers.json#ipapipro-hydrate-full",
+]
 
 [[ability]]
 id = "driver.ip_info"
 upstream = "Drivers\\IpInfo URL, optional location.ipinfo.token, loc split, and hydration"
-status = "planned"
+status = "diverged"
 core = true
+reason = "The Rust driver defaults to HTTPS and refuses plain HTTP when sending an IPinfo token."
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#ipinfo-url-no-token",
+  "conformance/fixtures/http_drivers.json#ipinfo-url-with-token",
+  "conformance/fixtures/http_drivers.json#ipinfo-hydrate-full",
+  "conformance/fixtures/http_drivers.json#ipinfo-hydrate-no-loc",
+  "conformance/fixtures/http_drivers.json#ipinfo-hydrate-single-loc",
+]
 
 [[ability]]
 id = "driver.ip_info_lite"
 upstream = "Drivers\\IpInfoLite URL, optional location.ipinfo.token, and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#ipinfolite-url-no-token",
+  "conformance/fixtures/http_drivers.json#ipinfolite-url-with-token",
+  "conformance/fixtures/http_drivers.json#ipinfolite-hydrate-full",
+]
 
 [[ability]]
 id = "driver.ip_data"
 upstream = "Drivers\\IpData URL with location.ipdata.token and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#ipdata-url-with-token",
+  "conformance/fixtures/http_drivers.json#ipdata-hydrate-full",
+  "conformance/fixtures/http_drivers.json#ipdata-hydrate-missing-nested",
+]
 
 [[ability]]
 id = "driver.ip2locationio"
 upstream = "Drivers\\Ip2locationio URL with location.ip2locationio.token and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#ip2locationio-url-with-token",
+  "conformance/fixtures/http_drivers.json#ip2locationio-hydrate-full",
+  "conformance/fixtures/http_drivers.json#ip2locationio-hydrate-minimal",
+]
 
 [[ability]]
 id = "driver.geo_plugin"
 upstream = "Drivers\\GeoPlugin URL and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#geoplugin-url-default",
+  "conformance/fixtures/http_drivers.json#geoplugin-hydrate-full",
+]
 
 [[ability]]
 id = "driver.kloudend"
 upstream = "Drivers\\Kloudend URL, optional location.kloudend.token, and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/http_drivers.json#kloudend-url-no-token",
+  "conformance/fixtures/http_drivers.json#kloudend-url-with-token",
+  "conformance/fixtures/http_drivers.json#kloudend-hydrate-full",
+]
 
 [[ability]]
 id = "driver.cloudflare"
 upstream = "Drivers\\Cloudflare CF-IP* header hydration and XX/T1/missing fallback"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/cloudflare.json#cloudflare-full-headers",
+  "conformance/fixtures/cloudflare.json#cloudflare-country-only",
+  "conformance/fixtures/cloudflare.json#cloudflare-xx-falls-back",
+  "conformance/fixtures/cloudflare.json#cloudflare-t1-falls-back",
+  "conformance/fixtures/cloudflare.json#cloudflare-missing-header-falls-back",
+]
 
 [[ability]]
 id = "driver.cloudflare.trusted_proxy"
 upstream = "Drivers\\Cloudflare header trust scope"
-status = "planned"
+status = "diverged"
 core = true
+reason = "Refuses CF-* headers unless the direct peer matches configured trusted_proxies or explicit trust opt-in is set, rejects repeated CF-* header values, and requires a two-letter ASCII country code excluding XX."
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::cloudflare_trusted_proxy_and_header_hardening",
+]
 
 [[ability]]
 id = "driver.maxmind.local_city"
 upstream = "Drivers\\MaxMind local City .mmdb lookup and hydration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_web_auth_redaction_and_local_type_validation",
+  "conformance/fixtures/maxmind.json#maxmind-local-city-en",
+  "conformance/fixtures/maxmind.json#maxmind-local-city-ipv6",
+  "conformance/fixtures/maxmind.json#maxmind-local-not-found",
+  "conformance/fixtures/maxmind.json#maxmind-local-missing-metro-is-null",
+]
 
 [[ability]]
 id = "driver.maxmind.local_country"
 upstream = "Drivers\\MaxMind local Country .mmdb lookup (local.type = 'country')"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/maxmind.json#maxmind-local-country",
+]
 
 [[ability]]
 id = "driver.maxmind.locales"
 upstream = "config('location.maxmind.web.locales') with automatic 'en' fallback"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/conformance.rs::core_conformance_matches_php_fixtures",
+  "conformance/fixtures/maxmind.json#maxmind-local-city-locale-de",
+  "conformance/fixtures/maxmind.json#maxmind-local-city-locale-fallback-en",
+  "conformance/fixtures/maxmind.json#maxmind-locales-append-en",
+  "conformance/fixtures/maxmind.json#maxmind-locales-keep-en",
+  "conformance/fixtures/maxmind.json#maxmind-locales-empty-defaults-en",
+]
 
 [[ability]]
 id = "driver.maxmind.web"
 upstream = "Drivers\\MaxMind GeoIP2 Web Service client (web.enabled, user_id, license_key, web.host)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_web_auth_redaction_and_local_type_validation",
+  "crates/laravel-rust-location-core/tests/security.rs::credential_bearing_requests_require_https",
+]
 
 [[ability]]
 id = "driver.maxmind.web_options"
 upstream = "config('location.maxmind.web.options') and legacy config('location.maxmind.web.license_key')"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Rust exposes typed web_host, web_base_url, locales, http, and license_key fields on MaxMindConfig instead of an untyped Guzzle options array or duplicate license key path."
 
 [[ability]]
 id = "driver.maxmind.storage"
 upstream = "LocalMaxMindDatabase shared storage disk refresh, TTL, lock, and atomic install"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_storage_refresh_atomic_install_and_update_redirects",
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_sidecar_symlinks_rejected_on_unix",
+]
 
 [[ability]]
 id = "driver.maxmind.update"
 upstream = "MaxMind::update() archive download, .mmdb discovery, validation, and atomic install"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-location-core/tests/security.rs::maxmind_storage_refresh_atomic_install_and_update_redirects",
+  "crates/laravel-rust-location-core/tests/security.rs::archive_extraction_rejects_unsafe_tar_archives",
+  "crates/laravel-rust-location-core/tests/security.rs::manager_set_driver_update_and_fake_forwarding",
+]
 
 [[ability]]
 id = "command.update"

@@ -1,0 +1,454 @@
+{
+  "cases": [
+    {
+      "id": "ipapi-url-default",
+      "fn": "driver.url",
+      "driver": "ip_api",
+      "ip": "192.0.2.10"
+    },
+    {
+      "id": "ipapi-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "192.0.2.10",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 200,
+          "body": {
+            "status": "success",
+            "country": "Exampleland",
+            "countryCode": "EX",
+            "region": "RG",
+            "regionName": "Example Region",
+            "city": "Example City",
+            "zip": "12345",
+            "lat": 50.25,
+            "lon": -1.5,
+            "timezone": "UTC",
+            "currency": "EXD",
+            "query": "192.0.2.10"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipapi-hydrate-null-coords",
+      "fn": "http.lookup",
+      "ip": "192.0.2.11",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 200,
+          "body": {
+            "country": "Exampleland",
+            "countryCode": "EX"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipapi-empty-json-returns-false",
+      "fn": "http.lookup",
+      "ip": "192.0.2.12",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 200,
+          "body": {}
+        }
+      }
+    },
+    {
+      "id": "ipapi-http-500-returns-false",
+      "fn": "http.lookup",
+      "ip": "192.0.2.13",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 500,
+          "body": "error"
+        }
+      }
+    },
+    {
+      "id": "ipapipro-url-with-token",
+      "fn": "driver.url",
+      "driver": "ip_api_pro",
+      "ip": "198.51.100.10",
+      "config": {
+        "location.ip_api.token": "test-ipapi-token"
+      }
+    },
+    {
+      "id": "ipapipro-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "198.51.100.10",
+      "config": {
+        "location.driver": "ip_api_pro",
+        "location.fallbacks": [],
+        "location.ip_api.token": "test-ipapi-token"
+      },
+      "http_responses": {
+        "https://pro.ip-api.com/*": {
+          "status": 200,
+          "body": {
+            "country": "Testonia",
+            "countryCode": "TS",
+            "region": "TR",
+            "regionName": "Test Region",
+            "city": "Testville",
+            "zip": "54321",
+            "lat": "51.5",
+            "lon": "-0.1",
+            "timezone": "Europe/London",
+            "currency": "TST"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipinfo-url-no-token",
+      "fn": "driver.url",
+      "driver": "ip_info",
+      "ip": "192.0.2.20"
+    },
+    {
+      "id": "ipinfo-url-with-token",
+      "fn": "driver.url",
+      "driver": "ip_info",
+      "ip": "192.0.2.20",
+      "config": {
+        "location.ipinfo.token": "test-ipinfo-token"
+      }
+    },
+    {
+      "id": "ipinfo-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "192.0.2.20",
+      "config": {
+        "location.driver": "ip_info",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ipinfo.io/*": {
+          "status": 200,
+          "body": {
+            "country": "EX",
+            "region": "Example Region",
+            "city": "Example City",
+            "postal": "M5A",
+            "loc": "50.1,-1.2",
+            "timezone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipinfo-hydrate-no-loc",
+      "fn": "http.lookup",
+      "ip": "192.0.2.21",
+      "config": {
+        "location.driver": "ip_info",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ipinfo.io/*": {
+          "status": 200,
+          "body": {
+            "country": "EX",
+            "city": "Example City"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipinfo-hydrate-single-loc",
+      "fn": "http.lookup",
+      "ip": "192.0.2.22",
+      "config": {
+        "location.driver": "ip_info",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ipinfo.io/*": {
+          "status": 200,
+          "body": {
+            "country": "EX",
+            "loc": "50.1"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipinfolite-url-no-token",
+      "fn": "driver.url",
+      "driver": "ip_info_lite",
+      "ip": "198.51.100.20"
+    },
+    {
+      "id": "ipinfolite-url-with-token",
+      "fn": "driver.url",
+      "driver": "ip_info_lite",
+      "ip": "198.51.100.20",
+      "config": {
+        "location.ipinfo.token": "test-lite-token"
+      }
+    },
+    {
+      "id": "ipinfolite-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "198.51.100.20",
+      "config": {
+        "location.driver": "ip_info_lite",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "https://api.ipinfo.io/lite/*": {
+          "status": 200,
+          "body": {
+            "asn": "AS64496",
+            "as_name": "Example Net",
+            "as_domain": "example.test",
+            "country": "Exampleland",
+            "country_code": "EX",
+            "continent_code": "EU",
+            "continent": "Europe"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipdata-url-with-token",
+      "fn": "driver.url",
+      "driver": "ip_data",
+      "ip": "203.0.113.30",
+      "config": {
+        "location.ipdata.token": "test-ipdata-token"
+      }
+    },
+    {
+      "id": "ipdata-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "203.0.113.30",
+      "config": {
+        "location.driver": "ip_data",
+        "location.fallbacks": [],
+        "location.ipdata.token": "test-ipdata-token"
+      },
+      "http_responses": {
+        "https://api.ipdata.co/*": {
+          "status": 200,
+          "body": {
+            "country_name": "Exampleland",
+            "country_code": "EX",
+            "region_code": "RG",
+            "region": "Example Region",
+            "city": "Example City",
+            "postal": "55555",
+            "latitude": 48.85,
+            "longitude": 2.35,
+            "currency": {
+              "code": "EXD"
+            },
+            "time_zone": {
+              "name": "Europe/Paris"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ipdata-hydrate-missing-nested",
+      "fn": "http.lookup",
+      "ip": "203.0.113.31",
+      "config": {
+        "location.driver": "ip_data",
+        "location.fallbacks": [],
+        "location.ipdata.token": "test-ipdata-token"
+      },
+      "http_responses": {
+        "https://api.ipdata.co/*": {
+          "status": 200,
+          "body": {
+            "country_name": "Exampleland",
+            "country_code": "EX"
+          }
+        }
+      }
+    },
+    {
+      "id": "ip2locationio-url-with-token",
+      "fn": "driver.url",
+      "driver": "ip2locationio",
+      "ip": "192.0.2.40",
+      "config": {
+        "location.ip2locationio.token": "test-ip2loc-token"
+      }
+    },
+    {
+      "id": "ip2locationio-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "192.0.2.40",
+      "config": {
+        "location.driver": "ip2locationio",
+        "location.fallbacks": [],
+        "location.ip2locationio.token": "test-ip2loc-token"
+      },
+      "http_responses": {
+        "https://api.ip2location.io/*": {
+          "status": 200,
+          "body": {
+            "country_name": "Exampleland",
+            "country_code": "EX",
+            "region_name": "Example Region",
+            "city_name": "Example City",
+            "zip_code": "94043",
+            "latitude": 37.405992,
+            "longitude": -122.078515,
+            "time_zone": "-07:00",
+            "area_code": "650",
+            "region": {
+              "code": "EX-RG"
+            },
+            "country": {
+              "currency": {
+                "code": "EXD"
+              }
+            },
+            "geotargeting": {
+              "metro": "807"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ip2locationio-hydrate-minimal",
+      "fn": "http.lookup",
+      "ip": "192.0.2.41",
+      "config": {
+        "location.driver": "ip2locationio",
+        "location.fallbacks": [],
+        "location.ip2locationio.token": "test-ip2loc-token"
+      },
+      "http_responses": {
+        "https://api.ip2location.io/*": {
+          "status": 200,
+          "body": {
+            "country_name": "Exampleland",
+            "country_code": "EX",
+            "region_name": "Example Region",
+            "city_name": "Example City",
+            "zip_code": "94043",
+            "latitude": "37.405992",
+            "longitude": "-122.078515",
+            "time_zone": "-07:00"
+          }
+        }
+      }
+    },
+    {
+      "id": "geoplugin-url-default",
+      "fn": "driver.url",
+      "driver": "geo_plugin",
+      "ip": "198.51.100.50"
+    },
+    {
+      "id": "geoplugin-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "198.51.100.50",
+      "config": {
+        "location.driver": "geo_plugin",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://www.geoplugin.net/*": {
+          "status": 200,
+          "body": {
+            "geoplugin_countryCode": "EX",
+            "geoplugin_countryName": "Exampleland",
+            "geoplugin_regionName": "Example Region",
+            "geoplugin_regionCode": "RG",
+            "geoplugin_city": "Example City",
+            "geoplugin_latitude": 50.5,
+            "geoplugin_longitude": -1.25,
+            "geoplugin_areaCode": "555",
+            "geoplugin_timezone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "id": "kloudend-url-no-token",
+      "fn": "driver.url",
+      "driver": "kloudend",
+      "ip": "203.0.113.60"
+    },
+    {
+      "id": "kloudend-url-with-token",
+      "fn": "driver.url",
+      "driver": "kloudend",
+      "ip": "203.0.113.60",
+      "config": {
+        "location.kloudend.token": "test-kloudend-token"
+      }
+    },
+    {
+      "id": "kloudend-hydrate-full",
+      "fn": "http.lookup",
+      "ip": "203.0.113.60",
+      "config": {
+        "location.driver": "kloudend",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "https://ipapi.co/*": {
+          "status": 200,
+          "body": {
+            "country_name": "Exampleland",
+            "country_code": "EX",
+            "region_code": "RG",
+            "region": "Example Region",
+            "city": "Example City",
+            "postal": "W7W5L1",
+            "latitude": 50,
+            "longitude": -1,
+            "currency": "EXD",
+            "timezone": "UTC"
+          }
+        }
+      }
+    },
+    {
+      "id": "ipapi-ipv6-url-and-hydrate",
+      "fn": "http.lookup",
+      "ip": "2001:db8::42",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": []
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 200,
+          "body": {
+            "country": "Exampleland",
+            "countryCode": "EX",
+            "city": "IPv6 City"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,230 @@
+{
+  "cases": [
+    {
+      "id": "manager-fallback-on-http-error",
+      "fn": "http.lookup",
+      "ip": "192.0.2.80",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": ["ip_info", "geo_plugin"]
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 503,
+          "body": "down"
+        },
+        "http://ipinfo.io/*": {
+          "status": 200,
+          "body": {
+            "country": "EX",
+            "city": "Fallback City"
+          }
+        }
+      }
+    },
+    {
+      "id": "manager-fallback-on-empty-json",
+      "fn": "http.lookup",
+      "ip": "192.0.2.81",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": ["ip_info"]
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 200,
+          "body": {}
+        },
+        "http://ipinfo.io/*": {
+          "status": 200,
+          "body": {
+            "country": "EX",
+            "city": "Second Driver City"
+          }
+        }
+      }
+    },
+    {
+      "id": "manager-all-drivers-fail",
+      "fn": "http.lookup",
+      "ip": "192.0.2.82",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": ["ip_info"]
+      },
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 500,
+          "body": ""
+        },
+        "http://ipinfo.io/*": {
+          "status": 500,
+          "body": ""
+        }
+      }
+    },
+    {
+      "id": "manager-driver-not-found",
+      "fn": "manager.driver_not_found",
+      "driver": "NonExistentDriver",
+      "ip": "192.0.2.83"
+    },
+    {
+      "id": "manager-drivers-order",
+      "fn": "manager.drivers",
+      "driver": "ip_api",
+      "fallbacks": ["ip2locationio", "ip_info", "geo_plugin", "maxmind"]
+    },
+    {
+      "id": "manager-resolve-request-using",
+      "fn": "manager.resolve_request_using",
+      "custom_ip": "198.51.100.88",
+      "custom_headers": {
+        "CF-IPCountry": "DE",
+        "CF-IPCity": "Customville"
+      }
+    },
+    {
+      "id": "manager-testing-ip-enabled",
+      "fn": "http.lookup",
+      "ip": null,
+      "remote_addr": "203.0.113.1",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": [],
+        "location.testing.enabled": true,
+        "location.testing.ip": "192.0.2.55"
+      },
+      "http_responses": {
+        "http://ip-api.com/json/192.0.2.55*": {
+          "status": 200,
+          "body": {
+            "country": "Testingland",
+            "countryCode": "TL"
+          }
+        }
+      }
+    },
+    {
+      "id": "manager-explicit-ip-overrides-testing",
+      "fn": "http.lookup",
+      "ip": "198.51.100.77",
+      "remote_addr": "203.0.113.1",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": [],
+        "location.testing.enabled": true,
+        "location.testing.ip": "192.0.2.55"
+      },
+      "http_responses": {
+        "http://ip-api.com/json/198.51.100.77*": {
+          "status": 200,
+          "body": {
+            "country": "Explicitland",
+            "countryCode": "EL"
+          }
+        }
+      }
+    },
+    {
+      "id": "manager-client-ip-when-testing-disabled",
+      "fn": "http.lookup",
+      "ip": null,
+      "remote_addr": "203.0.113.42",
+      "config": {
+        "location.driver": "ip_api",
+        "location.fallbacks": [],
+        "location.testing.enabled": false
+      },
+      "http_responses": {
+        "http://ip-api.com/json/203.0.113.42*": {
+          "status": 200,
+          "body": {
+            "country": "Clientland",
+            "countryCode": "CL"
+          }
+        }
+      }
+    },
+    {
+      "id": "total-timeout-none-preserves-options",
+      "fn": "manager.total_timeout",
+      "ip": "192.0.2.90",
+      "http": {
+        "timeout": 3,
+        "connect_timeout": 3
+      },
+      "total_timeout": null
+    },
+    {
+      "id": "total-timeout-caps-zero-http-timeout",
+      "fn": "manager.total_timeout",
+      "ip": "192.0.2.91",
+      "http": {
+        "timeout": 0
+      },
+      "total_timeout": 1.5
+    },
+    {
+      "id": "total-timeout-zero-skips-drivers",
+      "fn": "manager.total_timeout",
+      "ip": "192.0.2.92",
+      "http": {
+        "timeout": 3,
+        "connect_timeout": 3
+      },
+      "total_timeout": 0.0
+    },
+    {
+      "id": "fake-exact-match",
+      "fn": "fake.lookup",
+      "ip": "192.0.2.1",
+      "responses": {
+        "192.0.2.1": {
+          "countryCode": "EX",
+          "cityName": "Fake City"
+        }
+      }
+    },
+    {
+      "id": "fake-unmatched-returns-false",
+      "fn": "fake.lookup",
+      "ip": "203.0.113.9",
+      "responses": {
+        "192.0.2.1": {
+          "countryCode": "EX"
+        },
+        "198.51.100.2": {
+          "countryCode": "TS"
+        }
+      }
+    },
+    {
+      "id": "fake-wildcard-match",
+      "fn": "fake.lookup",
+      "ip": "192.0.2.99",
+      "responses": {
+        "192.0.2.*": {
+          "countryCode": "EX",
+          "regionCode": "WC"
+        }
+      }
+    },
+    {
+      "id": "fake-wildcard-ipv6",
+      "fn": "fake.lookup",
+      "ip": "2001:db8::42",
+      "responses": {
+        "2001:db8:*": {
+          "countryCode": "V6"
+        }
+      }
+    },
+    {
+      "id": "fake-empty-returns-false",
+      "fn": "fake.lookup",
+      "ip": "192.0.2.1",
+      "responses": {}
+    }
+  ]
+}

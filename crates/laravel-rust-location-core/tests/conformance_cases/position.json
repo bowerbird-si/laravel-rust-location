@@ -1,0 +1,94 @@
+{
+  "cases": [
+    {
+      "id": "position-make-camel",
+      "fn": "position.make",
+      "attributes": {
+        "ip": "192.0.2.10",
+        "driver": "custom",
+        "countryName": "Exampleland",
+        "countryCode": "EX",
+        "currencyCode": "EXD",
+        "regionCode": "RG",
+        "regionName": "Example Region",
+        "cityName": "Example City",
+        "zipCode": "12345",
+        "postalCode": "12345",
+        "isoCode": "EX",
+        "latitude": "37.751",
+        "longitude": "-97.822",
+        "metroCode": "800",
+        "areaCode": "555",
+        "timezone": "UTC"
+      }
+    },
+    {
+      "id": "position-make-snake",
+      "fn": "position.make",
+      "attributes": {
+        "ip": "198.51.100.20",
+        "driver": "custom",
+        "country_name": "Testonia",
+        "country_code": "TS",
+        "currency_code": "TST",
+        "region_code": "TR",
+        "region_name": "Test Region",
+        "city_name": "Testville",
+        "zip_code": "54321",
+        "postal_code": "54321",
+        "iso_code": "TS",
+        "latitude": "51.5",
+        "longitude": "-0.1",
+        "metro_code": "100",
+        "area_code": "200",
+        "timezone": "Europe/London"
+      }
+    },
+    {
+      "id": "position-make-unknown-ignored",
+      "fn": "position.make",
+      "attributes": {
+        "ip": "203.0.113.5",
+        "driver": "custom",
+        "country_code": "EX",
+        "unknown_field": "ignored",
+        "extraKey": "also-ignored"
+      }
+    },
+    {
+      "id": "position-is-empty-only-ip-driver",
+      "fn": "position.is_empty",
+      "attributes": {
+        "ip": "192.0.2.1",
+        "driver": "custom"
+      }
+    },
+    {
+      "id": "position-is-empty-with-iso-code",
+      "fn": "position.is_empty",
+      "attributes": {
+        "ip": "192.0.2.1",
+        "driver": "custom",
+        "isoCode": "EX"
+      }
+    },
+    {
+      "id": "position-is-empty-blank-strings",
+      "fn": "position.is_empty",
+      "attributes": {
+        "ip": "192.0.2.1",
+        "driver": "custom",
+        "cityName": "",
+        "countryCode": null
+      }
+    },
+    {
+      "id": "position-to-array-defaults",
+      "fn": "position.make",
+      "attributes": {
+        "ip": "2001:db8::1",
+        "driver": "custom"
+      }
+    }
+  ]
+}

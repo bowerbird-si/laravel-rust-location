@@ -1,0 +1,221 @@
+{
+  "cases": [
+    {
+      "id": "maxmind-local-city-en",
+      "fn": "maxmind.local",
+      "database_type": "GeoLite2-City",
+      "local_type": "city",
+      "db_languages": ["en", "de"],
+      "locales": ["en"],
+      "ip": "192.0.2.10",
+      "entries": {
+        "192.0.2.0/24": {
+          "city": {
+            "names": {
+              "en": "Exampleford",
+              "de": "Beispielfurt"
+            }
+          },
+          "country": {
+            "iso_code": "GB",
+            "names": {
+              "en": "United Kingdom",
+              "de": "Vereinigtes Königreich"
+            }
+          },
+          "location": {
+            "latitude": {"__type": "double", "value": 51.75},
+            "longitude": {"__type": "double", "value": -1.25},
+            "metro_code": {"__type": "uint16", "value": 807},
+            "time_zone": "Europe/London"
+          },
+          "postal": {
+            "code": "OX1"
+          },
+          "subdivisions": [
+            {
+              "iso_code": "ENG",
+              "names": {
+                "en": "England"
+              }
+            },
+            {
+              "iso_code": "WBK",
+              "names": {
+                "en": "West Berkshire"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "maxmind-local-city-ipv6",
+      "fn": "maxmind.local",
+      "database_type": "GeoLite2-City",
+      "local_type": "city",
+      "db_languages": ["en"],
+      "locales": ["en"],
+      "ip": "2001:db8::10",
+      "entries": {
+        "2001:db8::/32": {
+          "city": {
+            "names": {
+              "en": "DocCity"
+            }
+          },
+          "country": {
+            "iso_code": "DE",
+            "names": {
+              "en": "Germany"
+            }
+          },
+          "location": {
+            "latitude": {"__type": "double", "value": 52.52},
+            "longitude": {"__type": "double", "value": 13.405},
+            "time_zone": "Europe/Berlin"
+          },
+          "postal": {
+            "code": "10115"
+          },
+          "subdivisions": [
+            {
+              "iso_code": "BE",
+              "names": {
+                "en": "Berlin"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "maxmind-local-city-locale-de",
+      "fn": "maxmind.local",
+      "database_type": "GeoLite2-City",
+      "local_type": "city",
+      "db_languages": ["en", "de"],
+      "locales": ["de"],
+      "ip": "198.51.100.20",
+      "entries": {
+        "198.51.100.0/24": {
+          "city": {
+            "names": {
+              "en": "Exampleburg",
+              "de": "Beispielstadt"
+            }
+          },
+          "country": {
+            "iso_code": "SE",
+            "names": {
+              "en": "Sweden",
+              "de": "Schweden"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "maxmind-local-city-locale-fallback-en",
+      "fn": "maxmind.local",
+      "database_type": "GeoLite2-City",
+      "local_type": "city",
+      "db_languages": ["en", "de"],
+      "locales": ["de"],
+      "ip": "192.0.2.15",
+      "entries": {
+        "192.0.2.0/24": {
+          "city": {
+            "names": {
+              "en": "OnlyEnglishTown"
+            }
+          },
+          "country": {
+            "iso_code": "GB",
+            "names": {
+              "en": "United Kingdom",
+              "de": "Vereinigtes Königreich"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "maxmind-local-country",
+      "fn": "maxmind.local",
+      "database_type": "GeoLite2-Country",
+      "local_type": "country",
+      "db_languages": ["en"],
+      "locales": ["en"],
+      "ip": "192.0.2.10",
+      "entries": {
+        "192.0.2.0/24": {
+          "country": {
+            "iso_code": "GB",
+            "names": {
+              "en": "United Kingdom"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "maxmind-local-not-found",
+      "fn": "maxmind.local",
+      "database_type": "GeoLite2-City",
+      "local_type": "city",
+      "db_languages": ["en"],
+      "locales": ["en"],
+      "ip": "203.0.113.99",
+      "entries": {
+        "192.0.2.0/24": {
+          "country": {
+            "iso_code": "GB",
+            "names": {
+              "en": "United Kingdom"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "maxmind-local-missing-metro-is-null",
+      "fn": "maxmind.local",
+      "database_type": "GeoLite2-City",
+      "local_type": "city",
+      "db_languages": ["en"],
+      "locales": ["en"],
+      "ip": "192.0.2.25",
+      "entries": {
+        "192.0.2.0/24": {
+          "country": {
+            "iso_code": "GB",
+            "names": {
+              "en": "United Kingdom"
+            }
+          },
+          "location": {
+            "latitude": {"__type": "double", "value": 51.75},
+            "longitude": {"__type": "double", "value": -1.25},
+            "time_zone": "Europe/London"
+          }
+        }
+      }
+    },
+    {
+      "id": "maxmind-locales-append-en",
+      "fn": "maxmind.locales",
+      "locales": ["de"]
+    },
+    {
+      "id": "maxmind-locales-keep-en",
+      "fn": "maxmind.locales",
+      "locales": ["en", "de"]
+    },
+    {
+      "id": "maxmind-locales-empty-defaults-en",
+      "fn": "maxmind.locales",
+      "locales": []
+    }
+  ]
+}

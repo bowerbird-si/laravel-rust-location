@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "id": "cloudflare-full-headers",
+      "fn": "cloudflare.lookup",
+      "ip": "192.0.2.70",
+      "headers": {
+        "CF-IPCountry": "GB",
+        "CF-IPCity": "Exampleford",
+        "CF-IPLatitude": "51.75",
+        "CF-IPLongitude": "-1.25",
+        "CF-Region": "Example Shire",
+        "CF-Region-Code": "EXS",
+        "CF-Postal-Code": "EX1",
+        "CF-Timezone": "Europe/London"
+      }
+    },
+    {
+      "id": "cloudflare-country-only",
+      "fn": "cloudflare.lookup",
+      "ip": "192.0.2.71",
+      "headers": {
+        "CF-IPCountry": "GB"
+      }
+    },
+    {
+      "id": "cloudflare-xx-falls-back",
+      "fn": "cloudflare.lookup",
+      "ip": "192.0.2.72",
+      "headers": {
+        "CF-IPCountry": "XX"
+      },
+      "fallbacks": ["ip_api"],
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 200,
+          "body": {
+            "country": "Fallbackland",
+            "countryCode": "FB"
+          }
+        }
+      }
+    },
+    {
+      "id": "cloudflare-t1-falls-back",
+      "fn": "cloudflare.lookup",
+      "ip": "192.0.2.73",
+      "headers": {
+        "CF-IPCountry": "T1"
+      },
+      "fallbacks": ["ip_api"],
+      "http_responses": {
+        "http://ip-api.com/*": {
+          "status": 200,
+          "body": {
+            "country": "TorFallback",
+            "countryCode": "TF"
+          }
+        }
+      }
+    },
+    {
+      "id": "cloudflare-missing-header-falls-back",
+      "fn": "cloudflare.lookup",
+      "ip": "192.0.2.74",
+      "headers": {},
+      "fallbacks": []
+    }
+  ]
+}

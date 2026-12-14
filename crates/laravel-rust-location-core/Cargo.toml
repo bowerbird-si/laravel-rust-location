@@ -1,0 +1,45 @@
+[package]
+name = "laravel-rust-location-core"
+description = "Rust port of stevebauman/location: framework-free IP geolocation drivers, fallback manager, MaxMind DB reader, and testing fake. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/laravel-rust-location-core"
+readme = "README.md"
+keywords = ["laravel", "location", "geolocation", "maxmind", "stevebauman"]
+categories = ["web-programming", "network-programming"]
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+bytes.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+http.workspace = true
+ipnet.workspace = true
+maxminddb.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Used solely for the `libc::O_NOFOLLOW` constant with safe `OpenOptionsExt::custom_flags`.
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+
+[lints]
+workspace = true
