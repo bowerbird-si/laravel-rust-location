@@ -1,6 +1,6 @@
 tagline = "Rust port of stevebauman/location: IP geolocation with pluggable drivers, fallbacks, MaxMind DB, and testing fakes."
 lead = "Resolves visitor locations in Rust and Laravel for Rust through ten built-in drivers, ordered fallbacks with a shared lookup deadline, pure-Rust MaxMind .mmdb reading, trusted-proxy enforcement, and an in-memory testing fake. Verified against 66 PHP-generated fixtures."
-install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-location laravel-rust-location"
+install = "cargo add laravel-rust-location"
 
 [[feature]]
 title = "Ten built-in drivers"

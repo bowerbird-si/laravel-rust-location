@@ -11,7 +11,7 @@ slug = "location"
 language = "rust"
 kind = "port"
 description = "Rust port of stevebauman/location: IP address geolocation with pluggable drivers, fallbacks, MaxMind DB, and testing fakes."
-status = "pre-release"          # pre-release until the first release, then alpha | beta | stable
+status = "alpha"                # pre-release until the first release, then alpha | beta | stable
 laravel = true
 maintenance = "active"          # active | maintenance | unmaintained
 security_sensitive = true
@@ -19,7 +19,7 @@ trust_line = false              # the maintainers' decision; shows the trust lin
 used_in_bowerbird = false       # true only when Bowerbird runs it
 
 [readme]
-listed = false                  # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
+listed = true                  # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
 scorecard_badge = false         # true once an OpenSSF Scorecard report is published
 # twin = "goblade"       # optional, for Rust and Go packages with different names
 

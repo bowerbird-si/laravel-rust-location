@@ -12,13 +12,13 @@ Install `laravel-rust-location`, register `LocationServiceProvider`, and resolve
 Add the Laravel for Rust adapter crate:
 
 ```sh
-cargo add --git https://github.com/bowerbird-si/laravel-rust-location laravel-rust-location
+cargo add laravel-rust-location
 ```
 
 Or add only the framework-free core crate:
 
 ```sh
-cargo add --git https://github.com/bowerbird-si/laravel-rust-location laravel-rust-location-core
+cargo add laravel-rust-location-core
 ```
 
 ## Wire into Laravel for Rust

@@ -1,7 +1,7 @@
 # laravel-rust-location
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-location/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-location/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-rust-location/blob/main/docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2066%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-location/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-location/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-location?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-location) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-location?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-location) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2066%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
 Rust port of [`stevebauman/location`](https://github.com/stevebauman/location): IP address geolocation with pluggable drivers, fallbacks, MaxMind DB, and testing fakes.
@@ -11,7 +11,7 @@ It resolves visitor locations through ten built-in drivers (eight HTTP providers
 ## Quick start
 
 ```sh
-cargo add --git https://github.com/bowerbird-si/laravel-rust-location laravel-rust-location
+cargo add laravel-rust-location
 ```
 
 In a Laravel for Rust application and with the framework-free core manager ([`examples/quickstart.rs`](crates/laravel-rust-location/examples/quickstart.rs)):
@@ -115,13 +115,13 @@ Every deliberate difference is recorded as a `diverged` row in [`parity.toml`](p
 ## Installation and configuration
 
 ```sh
-cargo add --git https://github.com/bowerbird-si/laravel-rust-location laravel-rust-location
+cargo add laravel-rust-location
 ```
 
 For framework-free applications, depend on `laravel-rust-location-core` directly:
 
 ```sh
-cargo add --git https://github.com/bowerbird-si/laravel-rust-location laravel-rust-location-core
+cargo add laravel-rust-location-core
 ```
 
 Read the [documentation](docs/index.md) for [getting started](docs/getting-started.md), [drivers](docs/drivers.md), [configuration](docs/configuration.md), [testing](docs/testing.md), [cookbook recipes](docs/cookbook.md), [troubleshooting](docs/troubleshooting.md), and [security notes](docs/security.md).
