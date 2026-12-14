@@ -17,7 +17,7 @@ source = "github.com/bowerbird-si/laravel-go-location@210da3f98120ce914a2bc15a05
 path = "conformance/fixtures"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-14
 
 [[ability]]
@@ -208,8 +208,11 @@ tests = [
 [[ability]]
 id = "request.trusted_proxies"
 upstream = "Client IP extraction through framework trusted-proxy configuration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location/tests/adapter.rs::trusted_proxies_and_cloudflare_direct_peer_verification",
+]
 
 [[ability]]
 id = "fake.exact_ip"
@@ -478,17 +481,25 @@ tests = [
 [[ability]]
 id = "command.update"
 upstream = "Commands\\Update (location:update) and Drivers\\Updatable"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-location/tests/adapter.rs::update_command_with_default_url_and_shared_laravel_storage_disk",
+]
 
 [[ability]]
 id = "provider.config"
 upstream = "LocationServiceProvider and config/location.php environment wiring"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-location/tests/adapter.rs::config_defaults_environment_validation_and_redaction",
+  "crates/laravel-rust-location/tests/adapter.rs::testing_fake_works_in_testing_and_is_rejected_in_production",
+]
 
 [[ability]]
 id = "provider.publish_config"
 upstream = "LocationServiceProvider publishes config/location.php"
-status = "planned"
+status = "diverged"
 core = false
+reason = "Laravel for Rust packages configure settings via typed LocationConfig structs and environment variables rather than publishing PHP config files."

@@ -13,11 +13,13 @@ homepage = "https://oss.bowerbird.si/location/"
 authors = ["Bowerbird SI"]
 
 [workspace.dependencies]
+axum = { version = "0.8", default-features = false }
 bytes = "1"
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
 ipnet = "2"
+laravel-rust = { version = "0.3", default-features = false }
 maxminddb = "0.34"
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
@@ -30,6 +32,7 @@ tar = "0.4"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "net", "sync", "time"] }
+tracing = "0.1"
 url = "2"
 zeroize = { version = "1", features = ["derive"] }
 

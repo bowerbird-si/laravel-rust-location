@@ -3,8 +3,8 @@ name = "laravel-rust-location"
 description = "Rust port of stevebauman/location: IP address geolocation with pluggable drivers, fallbacks, MaxMind DB, and testing fakes. Community package, not affiliated with Laravel."
 documentation = "https://docs.rs/laravel-rust-location"
 readme = "README.md"
-keywords = ["laravel", "location", "stevebauman"]
-categories = ["web-programming"]
+keywords = ["laravel", "location", "geolocation", "maxmind", "stevebauman"]
+categories = ["web-programming", "network-programming"]
 include = ["src/**", "examples/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
 version.workspace = true
 edition.workspace = true
@@ -15,6 +15,26 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+# Used solely to read `ConnectInfo<SocketAddr>` from `laravel::http::Request::extension`
+# so Cloudflare trusted-proxy checks verify the direct TCP peer.
+axum.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+laravel-rust.workspace = true
+laravel-rust-location-core = { version = "0.1.0", path = "../laravel-rust-location-core" }
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+http.workspace = true
+ipnet.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 
 [lints]
 workspace = true
