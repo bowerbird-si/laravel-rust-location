@@ -1,0 +1,300 @@
+# The PHP parity contract for this port. Format: the kit's parity/README.md.
+# Validate with `scripts/kit parity validate`; the README's parity table is generated from it.
+schema = 1
+
+[upstream]
+package = "stevebauman/location"
+version = "7.8.2"
+commit = "c6e679bea60ed87d5dc2958bad439eccf262f7e4"     # the full commit SHA of that release
+license = "MIT"
+url = "https://github.com/stevebauman/location"
+
+[fixtures]
+# The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
+# copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
+count = 66
+source = "github.com/bowerbird-si/laravel-go-location@210da3f98120ce914a2bc15a0537c21dbdc76b76:conformance/fixtures"
+path = "conformance/fixtures"
+
+[parity]
+level = "partial"
+verified = 2026-12-14
+
+# The ability rows come from the owner: `scripts/kit parity sync` adds them as planned rows. Set each
+# row's status and tests for this port; the ids stay the owner's.
+
+[[ability]]
+id = "position.make"
+upstream = "Position::make(array $attributes = [])"
+status = "planned"
+core = true
+
+[[ability]]
+id = "position.is_empty"
+upstream = "Position::isEmpty()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "position.to_array"
+upstream = "Position::toArray()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "position.custom_class"
+upstream = "config('location.position')"
+status = "planned"
+core = false
+
+[[ability]]
+id = "manager.get"
+upstream = "LocationManager::get(?string $ip = null)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "manager.fallback_chain"
+upstream = "Driver::fallback(Driver $handler) and config('location.fallbacks')"
+status = "planned"
+core = true
+
+[[ability]]
+id = "manager.set_driver"
+upstream = "LocationManager::setDriver(Driver $driver)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "manager.set_default_driver"
+upstream = "LocationManager::setDefaultDriver()"
+status = "planned"
+core = false
+
+[[ability]]
+id = "exception.location"
+upstream = "Exceptions\\LocationException base exception hierarchy"
+status = "planned"
+core = false
+
+[[ability]]
+id = "manager.drivers"
+upstream = "LocationManager::drivers()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "manager.driver_not_found"
+upstream = "DriverDoesNotExistException when configured driver does not exist"
+status = "planned"
+core = true
+
+[[ability]]
+id = "manager.resolve_request_using"
+upstream = "LocationManager::resolveRequestUsing(callable $callback)"
+status = "planned"
+core = false
+
+[[ability]]
+id = "manager.total_timeout"
+upstream = "config('location.total_timeout') and Deadline budget across fallbacks"
+status = "planned"
+core = true
+
+[[ability]]
+id = "manager.macroable"
+upstream = "LocationManager::macro() (Illuminate Macroable)"
+status = "planned"
+core = false
+
+[[ability]]
+id = "request.explicit_ip"
+upstream = "LocationRequest::setIp(?string $ip) explicit IP override"
+status = "planned"
+core = true
+
+[[ability]]
+id = "request.client_ip"
+upstream = "LocationRequest::getIp() client IP from HTTP request"
+status = "planned"
+core = true
+
+[[ability]]
+id = "request.testing_ip"
+upstream = "config('location.testing.enabled') and config('location.testing.ip')"
+status = "planned"
+core = true
+
+[[ability]]
+id = "request.testing_default"
+upstream = "config('location.testing.enabled') default value"
+status = "planned"
+core = false
+
+[[ability]]
+id = "request.get_header"
+upstream = "Request::getHeader(?string $key = null, string|array|null $default = null)"
+status = "planned"
+core = false
+
+[[ability]]
+id = "request.trusted_proxies"
+upstream = "Client IP extraction through framework trusted-proxy configuration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "fake.exact_ip"
+upstream = "Location::fake(array $responses) exact IP lookup and default fallback"
+status = "planned"
+core = true
+
+[[ability]]
+id = "fake.wildcard_ip"
+upstream = "LocationFake::get() wildcard '*' IP matching"
+status = "planned"
+core = true
+
+[[ability]]
+id = "fake.forwards_manager"
+upstream = "LocationFake forwards non-get calls such as drivers() to LocationManager"
+status = "planned"
+core = false
+
+[[ability]]
+id = "http.options"
+upstream = "config('location.http.timeout'), connect_timeout, JSON accept, and failure fallback"
+status = "planned"
+core = true
+
+[[ability]]
+id = "http.custom_client"
+upstream = "HttpDriver::resolveHttpBy(Closure $callback)"
+status = "planned"
+core = false
+
+[[ability]]
+id = "http.process"
+upstream = "HttpDriver::process(Request $request)"
+status = "planned"
+core = false
+
+[[ability]]
+id = "driver.ip_api"
+upstream = "Drivers\\IpApi URL and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.ip_api_pro"
+upstream = "Drivers\\IpApiPro HTTPS URL with location.ip_api.token and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.ip_info"
+upstream = "Drivers\\IpInfo URL, optional location.ipinfo.token, loc split, and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.ip_info_lite"
+upstream = "Drivers\\IpInfoLite URL, optional location.ipinfo.token, and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.ip_data"
+upstream = "Drivers\\IpData URL with location.ipdata.token and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.ip2locationio"
+upstream = "Drivers\\Ip2locationio URL with location.ip2locationio.token and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.geo_plugin"
+upstream = "Drivers\\GeoPlugin URL and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.kloudend"
+upstream = "Drivers\\Kloudend URL, optional location.kloudend.token, and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.cloudflare"
+upstream = "Drivers\\Cloudflare CF-IP* header hydration and XX/T1/missing fallback"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.cloudflare.trusted_proxy"
+upstream = "Drivers\\Cloudflare header trust scope"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.maxmind.local_city"
+upstream = "Drivers\\MaxMind local City .mmdb lookup and hydration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.maxmind.local_country"
+upstream = "Drivers\\MaxMind local Country .mmdb lookup (local.type = 'country')"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.maxmind.locales"
+upstream = "config('location.maxmind.web.locales') with automatic 'en' fallback"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.maxmind.web"
+upstream = "Drivers\\MaxMind GeoIP2 Web Service client (web.enabled, user_id, license_key, web.host)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "driver.maxmind.web_options"
+upstream = "config('location.maxmind.web.options') and legacy config('location.maxmind.web.license_key')"
+status = "planned"
+core = false
+
+[[ability]]
+id = "driver.maxmind.storage"
+upstream = "LocalMaxMindDatabase shared storage disk refresh, TTL, lock, and atomic install"
+status = "planned"
+core = false
+
+[[ability]]
+id = "driver.maxmind.update"
+upstream = "MaxMind::update() archive download, .mmdb discovery, validation, and atomic install"
+status = "planned"
+core = false
+
+[[ability]]
+id = "command.update"
+upstream = "Commands\\Update (location:update) and Drivers\\Updatable"
+status = "planned"
+core = false
+
+[[ability]]
+id = "provider.config"
+upstream = "LocationServiceProvider and config/location.php environment wiring"
+status = "planned"
+core = true
+
+[[ability]]
+id = "provider.publish_config"
+upstream = "LocationServiceProvider publishes config/location.php"
+status = "planned"
+core = false

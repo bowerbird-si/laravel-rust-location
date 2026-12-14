@@ -1,0 +1,35 @@
+name: Differs from PHP
+description: A port behaves differently from the PHP package it ports.
+labels: [parity]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the README's "Differences from PHP" first: some differences are deliberate.
+  - type: input
+    id: version
+    attributes:
+      label: Port version
+    validations:
+      required: true
+  - type: input
+    id: php
+    attributes:
+      label: PHP package version and PHP version
+      placeholder: "mews/captcha 3.5.1 on PHP 8.4"
+    validations:
+      required: true
+  - type: textarea
+    id: php-code
+    attributes:
+      label: PHP code and its output
+      render: php
+    validations:
+      required: true
+  - type: textarea
+    id: port-code
+    attributes:
+      label: The port's code and its output
+      render: text
+    validations:
+      required: true

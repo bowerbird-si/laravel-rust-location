@@ -1,0 +1,20 @@
+[package]
+name = "laravel-rust-location"
+description = "Rust port of stevebauman/location: IP address geolocation with pluggable drivers, fallbacks, MaxMind DB, and testing fakes. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/laravel-rust-location"
+readme = "README.md"
+keywords = ["laravel", "location", "stevebauman"]
+categories = ["web-programming"]
+include = ["src/**", "examples/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

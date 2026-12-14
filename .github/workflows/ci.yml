@@ -1,0 +1,19 @@
+# The thin wrapper around the package kit: every check lives in `scripts/kit ci`. Managed by the kit
+# (`kit upgrade` moves the pin); don't add jobs here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    uses: bowerbird-si/package-kit/.github/workflows/package.yml@8d1719ee1612d41561656d1bdb8b1aab4ecc51ed # kit-v0.3.23

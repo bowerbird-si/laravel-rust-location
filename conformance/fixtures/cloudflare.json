@@ -1,0 +1,192 @@
+{
+    "generated_by": {
+        "generator": "conformance/php/generate.php",
+        "php": "8.4.27",
+        "packages": {
+            "brick/math": "0.14.8",
+            "carbonphp/carbon-doctrine-types": "3.2.1",
+            "composer/ca-bundle": "1.6.2",
+            "dflydev/dot-access-data": "v3.0.3",
+            "doctrine/inflector": "2.1.1",
+            "doctrine/lexer": "3.0.3",
+            "dragonmantank/cron-expression": "v3.6.1",
+            "egulias/email-validator": "4.0.5",
+            "fruitcake/php-cors": "v1.4.0",
+            "geoip2/geoip2": "v3.5.0",
+            "graham-campbell/result-type": "v1.2.0",
+            "guzzlehttp/guzzle": "7.18.0",
+            "guzzlehttp/promises": "2.6.2",
+            "guzzlehttp/psr7": "2.13.7",
+            "guzzlehttp/uri-template": "v1.0.11",
+            "laravel/framework": "v12.77.0",
+            "laravel/prompts": "v0.3.29",
+            "laravel/serializable-closure": "v2.2.0",
+            "league/commonmark": "2.10.12",
+            "league/config": "v1.2.0",
+            "league/flysystem": "3.36.0",
+            "league/flysystem-local": "3.35.3",
+            "league/mime-type-detection": "1.17.0",
+            "league/uri": "7.10.1",
+            "league/uri-interfaces": "7.10.1",
+            "maxmind-db/reader": "v1.15.0",
+            "maxmind/web-service-common": "v0.12.0",
+            "monolog/monolog": "3.13.0",
+            "nesbot/carbon": "3.15.2",
+            "nette/schema": "v1.4.0",
+            "nette/utils": "v4.1.6",
+            "nunomaduro/termwind": "v2.4.1",
+            "phpoption/phpoption": "1.10.0",
+            "psr/clock": "1.0.0",
+            "psr/container": "2.0.2",
+            "psr/event-dispatcher": "1.0.0",
+            "psr/http-client": "1.0.3",
+            "psr/http-factory": "1.1.0",
+            "psr/http-message": "2.0",
+            "psr/log": "3.0.2",
+            "psr/simple-cache": "3.0.0",
+            "ralouphie/getallheaders": "3.0.3",
+            "ramsey/collection": "2.1.1",
+            "ramsey/uuid": "4.10.0",
+            "stevebauman/location": "v7.8.2",
+            "symfony/clock": "v8.0.8",
+            "symfony/console": "v7.4.26",
+            "symfony/css-selector": "v8.0.9",
+            "symfony/deprecation-contracts": "v3.8.1",
+            "symfony/error-handler": "v7.4.26",
+            "symfony/event-dispatcher": "v8.0.15",
+            "symfony/event-dispatcher-contracts": "v3.8.1",
+            "symfony/finder": "v7.4.26",
+            "symfony/http-foundation": "v7.4.26",
+            "symfony/http-kernel": "v7.4.26",
+            "symfony/mailer": "v7.4.26",
+            "symfony/mime": "v7.4.26",
+            "symfony/polyfill-ctype": "v1.37.0",
+            "symfony/polyfill-intl-grapheme": "v1.44.1",
+            "symfony/polyfill-intl-idn": "v1.43.0",
+            "symfony/polyfill-intl-normalizer": "v1.43.0",
+            "symfony/polyfill-mbstring": "v1.44.1",
+            "symfony/polyfill-php80": "v1.43.0",
+            "symfony/polyfill-php83": "v1.44.1",
+            "symfony/polyfill-php84": "v1.43.0",
+            "symfony/polyfill-php85": "v1.44.0",
+            "symfony/polyfill-time": "v1.42.0",
+            "symfony/polyfill-uuid": "v1.43.0",
+            "symfony/process": "v7.4.26",
+            "symfony/routing": "v7.4.26",
+            "symfony/service-contracts": "v3.8.1",
+            "symfony/string": "v8.0.15",
+            "symfony/translation": "v8.0.14",
+            "symfony/translation-contracts": "v3.8.1",
+            "symfony/uid": "v7.4.26",
+            "symfony/var-dumper": "v7.4.26",
+            "tijsverkoyen/css-to-inline-styles": "v2.4.0",
+            "vlucas/phpdotenv": "v5.8.1",
+            "voku/portable-ascii": "2.1.1"
+        }
+    },
+    "group": "cloudflare",
+    "cases": [
+        {
+            "id": "cloudflare-full-headers",
+            "out": {
+                "position": {
+                    "areaCode": null,
+                    "cityName": "Exampleford",
+                    "countryCode": "GB",
+                    "countryName": null,
+                    "currencyCode": null,
+                    "driver": "cloudflare",
+                    "driver_class": "Stevebauman\\Location\\Drivers\\Cloudflare",
+                    "ip": "192.0.2.70",
+                    "isoCode": "GB",
+                    "latitude": "51.75",
+                    "longitude": "-1.25",
+                    "metroCode": null,
+                    "postalCode": "EX1",
+                    "regionCode": "EXS",
+                    "regionName": "Example Shire",
+                    "timezone": "Europe/London",
+                    "zipCode": "EX1"
+                }
+            }
+        },
+        {
+            "id": "cloudflare-country-only",
+            "out": {
+                "position": {
+                    "areaCode": null,
+                    "cityName": null,
+                    "countryCode": "GB",
+                    "countryName": null,
+                    "currencyCode": null,
+                    "driver": "cloudflare",
+                    "driver_class": "Stevebauman\\Location\\Drivers\\Cloudflare",
+                    "ip": "192.0.2.71",
+                    "isoCode": "GB",
+                    "latitude": null,
+                    "longitude": null,
+                    "metroCode": null,
+                    "postalCode": null,
+                    "regionCode": null,
+                    "regionName": null,
+                    "timezone": null,
+                    "zipCode": null
+                }
+            }
+        },
+        {
+            "id": "cloudflare-xx-falls-back",
+            "out": {
+                "position": {
+                    "areaCode": null,
+                    "cityName": null,
+                    "countryCode": "FB",
+                    "countryName": "Fallbackland",
+                    "currencyCode": null,
+                    "driver": "ip_api",
+                    "driver_class": "Stevebauman\\Location\\Drivers\\IpApi",
+                    "ip": "192.0.2.72",
+                    "isoCode": null,
+                    "latitude": null,
+                    "longitude": null,
+                    "metroCode": null,
+                    "postalCode": null,
+                    "regionCode": null,
+                    "regionName": null,
+                    "timezone": null,
+                    "zipCode": null
+                }
+            }
+        },
+        {
+            "id": "cloudflare-t1-falls-back",
+            "out": {
+                "position": {
+                    "areaCode": null,
+                    "cityName": null,
+                    "countryCode": "TF",
+                    "countryName": "TorFallback",
+                    "currencyCode": null,
+                    "driver": "ip_api",
+                    "driver_class": "Stevebauman\\Location\\Drivers\\IpApi",
+                    "ip": "192.0.2.73",
+                    "isoCode": null,
+                    "latitude": null,
+                    "longitude": null,
+                    "metroCode": null,
+                    "postalCode": null,
+                    "regionCode": null,
+                    "regionName": null,
+                    "timezone": null,
+                    "zipCode": null
+                }
+            }
+        },
+        {
+            "id": "cloudflare-missing-header-falls-back",
+            "out": {
+                "position": false
+            }
+        }
+    ]
+}
