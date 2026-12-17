@@ -21,7 +21,7 @@ axum.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 laravel-rust.workspace = true
-laravel-rust-location-core = { version = "0.1.0", path = "../laravel-rust-location-core" }
+laravel-rust-location-core = { version = "0.2.0", path = "../laravel-rust-location-core" }
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

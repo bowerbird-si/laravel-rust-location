@@ -131,7 +131,7 @@ Read the [documentation](docs/index.md) for [getting started](docs/getting-start
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-location` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
+| `laravel-rust-location` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
 | `laravel-rust-location-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
