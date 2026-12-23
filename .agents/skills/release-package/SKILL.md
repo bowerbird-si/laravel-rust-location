@@ -60,8 +60,10 @@ release. Do an independent port or design
 review for a first release and for 1.0.
 
 Run `scripts/kit release` to see the proposed version and changelog. On the release branch,
-run `scripts/kit release --apply` to update the manifests and changelog. Review the draft,
-including **Breaking:** markers and before-and-after migration examples for breaking changes.
+run `scripts/kit release --apply` to update the manifests and changelog. The command moves
+hand-written Unreleased entries into the dated section verbatim. It drafts entries from commits
+only when Unreleased is empty. Review the release notes, including **Breaking:** markers and
+before-and-after migration examples for breaking changes.
 A first release's draft leaves out `fix:` commits, which fixed unreleased work; breaking fixes stay,
 under Changed. A `Changelog: skip` trailer leaves a commit out of any draft without changing the version.
 The command also updates the supported-versions table in `SECURITY.md`. When the release starts a new
@@ -117,8 +119,10 @@ Verify adds the executable and bundled files to `/opt/app` and exports the OCI i
 publishing job uses checksum-pinned ORAS to copy the image and push its attestation to GHCR. It
 refuses to overwrite a different version-tag digest.
 GHCR does not offer a conditional tag write. Do not write the same tag outside this workflow.
-The first push creates a private GHCR package: an organisation owner links it to the repository and
-sets it to public once. `scripts/kit release --setup` checks that anyone can pull it.
+The first push creates a private GHCR package. Finalize checks that the version tag can be pulled
+anonymously. If the check fails because the package is private, an organisation owner sets its
+visibility to Public in the package settings and re-runs the release with `recover=true`. Recovery
+also checks the public tag before reporting that all channels are already published.
 
 Recovery uses the original crate bundle, binary archives and OCI layout. It checks every enabled
 channel, including the image's GHCR attestation. It can finish a missing upload, image push or
