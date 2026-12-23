@@ -5,7 +5,7 @@ Install `laravel-rust-location`, register `LocationServiceProvider`, and resolve
 ## Prerequisites
 
 - Rust 1.99 or newer (edition 2024).
-- A Laravel for Rust 0.4 application (or any async Rust application if using `laravel-rust-location-core` directly).
+- A Laravel for Rust 0.5 application (or any async Rust application if using `laravel-rust-location-core` directly).
 
 ## Install
 

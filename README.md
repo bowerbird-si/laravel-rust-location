@@ -1,7 +1,7 @@
 # laravel-rust-location
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-location/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-location/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-location?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-location) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-location?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-location) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2066%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-location/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-location/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-location?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-location) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-location?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-location) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2066%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Rust port of [`stevebauman/location`](https://github.com/stevebauman/location): IP address geolocation with pluggable drivers, fallbacks, MaxMind DB, and testing fakes.
@@ -131,7 +131,7 @@ Read the [documentation](docs/index.md) for [getting started](docs/getting-start
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-location` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
+| `laravel-rust-location` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
 | `laravel-rust-location-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 

@@ -10,5 +10,6 @@ the organisation's [SECURITY.md](https://github.com/bowerbird-si/package-kit/blo
 
 | Version | Supported until |
 | --- | --- |
-| 0.2.x | until the next minor release |
+| 0.3.x | until the next minor release |
+| 0.2.x | 2027-03-22 |
 | 0.1.x | 2027-03-17 |
