@@ -23,7 +23,7 @@ effective settings.
   branch protection and ruleset settings, including any required reviews and bypass actors.
   It also reports whether GitHub immutable releases are enabled when the API exposes it.
 
-- The `release` environment allows deployments from `main` only. It has no required reviewers.
+- The `release` environment allows `main` and any [protected support branches](support-lines.md). It has no required reviewers.
   Release runs don't check this, so run setup again after changing or recreating the environment.
 - If the repository or organisation limits which actions may run, every action and reusable
   workflow the package's workflows use must be allowed, including those inside the kit's reusable
@@ -41,6 +41,24 @@ effective settings.
   the workflow filename `release.yml` and the environment `release`. Enable Trusted Publishing
   Only. Confirm the configuration in the crate's settings.
 - Give every crate a GitHub team owner and two named owners with a recovery path.
+
+## Patch an older line
+
+Check the support dates in `SECURITY.md` on `main`. Follow [support branch setup](support-lines.md)
+to protect and create `release/X.Y` at the last tag of that line. Keep the same crates.io trusted
+publisher, workflow filename and environment. Bootstrap stays on `main`.
+
+1. Branch from `release/X.Y`, upgrade the kit on the working branch and backport the fix.
+   Fetch all tags. Run `scripts/kit release --line X.Y --apply`, then `scripts/kit readme`.
+   The kit compares against the last stable tag of that line and permits only its next patch.
+2. Review the release PR against `release/X.Y`. Fast-forward the green commit and finish setup.
+   Keep the branch at that commit throughout the run.
+3. Dispatch with `gh workflow run release.yml --ref release/X.Y -f version=X.Y.Z`.
+   For recovery use the same branch and add `-f recover=true`. In the verification commands below
+   replace both occurrences of `refs/heads/main` with that exact support ref.
+4. Check the registry and the release assets. The GitHub release leaves Latest unchanged.
+   Copy the dated entry into the changelog on `main` below the newer versions. Keep the docs
+   catalogue on the newest line.
 
 ## 2. Prepare
 
@@ -69,6 +87,7 @@ under Changed. A `Changelog: skip` trailer leaves a commit out of any draft with
 The command also updates the supported-versions table in `SECURITY.md`. When the release starts a new
 minor or major line, set the previous line's end date by hand (the `versioning` skill).
 `kit release --apply` also sets `[readme] listed = true` at the first release.
+For apps with an image, it updates versioned image references in the README and Markdown guides.
 In the same pull request:
 
 - set `[package] status` to `alpha`, `beta` or `stable` for the first release. The dated changelog
