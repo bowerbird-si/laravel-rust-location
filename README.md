@@ -136,7 +136,7 @@ Read the [documentation](docs/index.md) for [getting started](docs/getting-start
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-30 tests · 66 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
+31 tests · 66 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
