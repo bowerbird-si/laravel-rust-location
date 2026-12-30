@@ -6,6 +6,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Fixed
+
+- Share the local MaxMind reader with drivers cloned before the first lookup. Each database path keeps its own driver and reader.
+
 ## [0.5.0] - 2026-12-30
 
 ### Changed

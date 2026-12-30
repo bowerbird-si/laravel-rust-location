@@ -54,7 +54,7 @@ On multi-instance deployments with `MAXMIND_STORAGE_DISK` configured, `LocalMaxM
 
 Use exactly one regular `.mmdb` file per gzip archive. After the tar end marker only zero padding is accepted. The supported database types are `GeoLite2-City` and `GeoIP2-City` in city mode, and `GeoLite2-Country` and `GeoIP2-Country` in country mode.
 
-The driver reuses an in-memory reader. Install updates by atomic replacement. A failed verification leaves the previous database in place. Set `MAXMIND_PUBLISH_TIMEOUT` (for example `30s`) to give shared storage its own upload budget. By default publication uses the remaining HTTP timeout.
+Each driver and its clones share one reader for their configured path. Alternating between drivers keeps both databases open. Install updates by atomic replacement. A failed verification leaves the previous database in place. Set `MAXMIND_PUBLISH_TIMEOUT` (for example `30s`) to give shared storage its own upload budget. By default publication uses the remaining HTTP timeout.
 
 Each refresh reads the shared object once, even if its timestamp is unchanged. Set the TTL with that transfer cost in mind. The local `.version` file contains the lowercase SHA-256 digest of the installed bytes. Two publishers can write during the same second without hiding a change.
 

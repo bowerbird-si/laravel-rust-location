@@ -307,7 +307,7 @@ pub fn normalize_locales(locales: &[String]) -> Vec<String> {
 
 /// MaxMind GeoIP2 driver supporting local `.mmdb` databases, shared-storage sync, archive updates,
 /// and the GeoIP2 Web Service (PHP: `Drivers\MaxMind`).
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct MaxMindDriver {
     config: MaxMindConfig,
     cache: OnceLock<ReaderCache>,
@@ -335,6 +335,16 @@ impl CachedReader {
                 .meta
                 .modified()
                 .is_ok_and(|t| Some(t) == other.modified().ok())
+    }
+}
+
+impl Clone for MaxMindDriver {
+    fn clone(&self) -> Self {
+        // Cloning before the first lookup must also share the reader slot.
+        Self {
+            config: self.config.clone(),
+            cache: OnceLock::from(self.cache.get_or_init(Default::default).clone()),
+        }
     }
 }
 
@@ -1127,4 +1137,53 @@ pub fn download_redirect(
     }
 
     validate_endpoint(target.as_str(), true)
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+#[path = "../../tests/common/mod.rs"]
+mod fixtures;
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod cache_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[tokio::test]
+    async fn alternating_databases_reuse_readers_across_clones() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let drivers = ["East", "West"].map(|city| {
+            let path = dir.path().join(city);
+            let records = BTreeMap::from([(
+                "192.0.2.0/24".to_owned(),
+                serde_json::json!({"city":{"names":{"en":city}}}),
+            )]);
+            let bytes = fixtures::build_synthetic_mmdb("GeoLite2-City", &["en".to_owned()], &records);
+            std::fs::write(&path, bytes).expect("write fixture");
+            MaxMindDriver::new(MaxMindConfig::default().with_local_path(path))
+        });
+        let copies = drivers.clone();
+        let mut readers = [None, None];
+        for pair in [&drivers, &copies, &drivers] {
+            for (i, driver) in pair.iter().enumerate() {
+                let position = driver
+                    .lookup_local(
+                        &LookupContext::new(),
+                        "192.0.2.1".parse().expect("IP"),
+                        &["en".to_owned()],
+                    )
+                    .await
+                    .expect("lookup")
+                    .expect("position");
+                assert_eq!(position.city_name.as_deref(), Some(["East", "West"][i]));
+                let slot = driver.cache.get().expect("cache").lock().expect("lock");
+                let reader = &slot.as_ref().expect("reader").reader;
+                assert!(Arc::ptr_eq(
+                    readers[i].get_or_insert_with(|| reader.clone()),
+                    reader
+                ));
+            }
+        }
+    }
 }
