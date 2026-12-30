@@ -6,6 +6,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Changed
 
 - **Breaking:** local lookup accepts the four GeoLite2 and GeoIP2 City and Country editions. Archives must contain exactly one database and only zero padding after the tar end marker.
