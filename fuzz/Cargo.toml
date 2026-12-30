@@ -54,3 +54,10 @@ path = "fuzz_targets/validate_ip.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "maxmind_redirect"
+path = "fuzz_targets/maxmind_redirect.rs"
+test = false
+doc = false
+bench = false

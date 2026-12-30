@@ -12,7 +12,7 @@ text = "Chains primary and fallback drivers in order and bounds the whole lookup
 
 [[feature]]
 title = "Pure-Rust MaxMind reader"
-text = "Reads user-supplied GeoLite2 or GeoIP2 City and Country .mmdb files via the ISC-licensed maxminddb crate, with locale fallback, shared storage refresh, and atomic location:update installs."
+text = "Reads user-supplied GeoLite2 or GeoIP2 City and Country .mmdb files via the laravel-rust-mmdb-core crate, with locale fallback, shared storage refresh, and atomic location:update installs."
 
 [[feature]]
 title = "SSRF and header-spoofing guards"

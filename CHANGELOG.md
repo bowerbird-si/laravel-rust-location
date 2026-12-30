@@ -6,6 +6,18 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** local lookup accepts the four GeoLite2 and GeoIP2 City and Country editions. Archives must contain exactly one database and only zero padding after the tar end marker.
+- Reuse the Bowerbird MMDB reader and replace it after a verified update.
+- Track shared databases by SHA-256. Refresh reads the object once per TTL.
+- Set `MAXMIND_PUBLISH_TIMEOUT` to configure the upload timeout separately.
+- Source reads and metadata writes use Tokio's blocking pool.
+
+### Migration from 0.4
+
+Replace custom database type names with the matching MaxMind edition. For example, use `GeoLite2-City` instead of `Custom-City`. The next refresh replaces timestamp sidecars automatically. If you construct `MaxMindConfig` or `MaxMindSettings` with a full struct literal, add `publish_timeout: Duration::ZERO` to keep the previous timeout behaviour.
+
 ## [0.4.0] - 2026-12-27
 
 Requires `laravel-rust` 0.7 (was 0.5).

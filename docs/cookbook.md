@@ -98,7 +98,7 @@ let _app = Application::configure()
     .create();
 ```
 
-**How it works and pitfalls:** `LocalMaxMindDatabase` verifies candidate `.mmdb` files with `maxminddb::Reader::verify()` and checks `database_type` against `MAXMIND_LOCAL_TYPE` before atomically replacing `MAXMIND_LOCAL_PATH` under an exclusive `.lock` file. If the shared disk is temporarily unreachable, existing instances keep serving from their last verified local `.mmdb`.
+**How it works and pitfalls:** `LocalMaxMindDatabase` verifies candidate `.mmdb` files with `Reader::verify()` and checks `database_type` against `MAXMIND_LOCAL_TYPE` before atomically replacing `MAXMIND_LOCAL_PATH` under an exclusive `.lock` file. If the shared disk is temporarily unreachable, existing instances keep serving from their last verified local `.mmdb`.
 
 ## Custom driver
 

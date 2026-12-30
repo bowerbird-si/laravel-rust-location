@@ -20,7 +20,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
 ipnet = "2"
 laravel-rust = { version = "0.7", default-features = false }
-maxminddb = "0.34"
+laravel-rust-mmdb-core = "0.3.1"
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

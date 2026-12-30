@@ -38,7 +38,7 @@ Headers with repeated `CF-*` keys, CR/LF characters, or `CF-IPCountry` values th
 
 `MaxMindDriver` supports two modes:
 
-- **Local `.mmdb` (default):** Reads a user-supplied GeoLite2 or GeoIP2 City (`local_type = "city"`) or Country (`local_type = "country"`) database with the pure-Rust `maxminddb` crate. Checks that `metadata().database_type` matches `local_type`.
+- **Local `.mmdb` (default):** Reads a user-supplied GeoLite2 or GeoIP2 City (`local_type = "city"`) or Country (`local_type = "country"`) database with the pure-Rust `laravel-rust-mmdb-core` crate. Checks that `metadata().database_type` matches `local_type`.
 - **GeoIP2 Web Service (`MAXMIND_WEB_ENABLED=true`):** Queries `https://{web_host}/geoip/v2.1/city/{ip}` using HTTP Basic Auth (`MAXMIND_WEB_USER_ID` or `MAXMIND_USER_ID`, and `MAXMIND_LICENSE_KEY`). Both credentials are required when web mode is enabled.
 
 Both modes apply `normalize_locales`, appending `"en"` automatically when absent.
@@ -50,6 +50,13 @@ Both modes apply `normalize_locales`, appending `"en"` automatically when absent
 In `city` mode, `location:update` uses MaxMind's `GeoLite2-City` download template by default. In `country` mode (`MAXMIND_LOCAL_TYPE=country`), you must set `MAXMIND_LOCAL_URL` to a Country edition HTTPS template (for example `edition_id=GeoLite2-Country`); otherwise `location:update` fails fast with `LocationError::InvalidConfig` before downloading.
 
 On multi-instance deployments with `MAXMIND_STORAGE_DISK` configured, `LocalMaxMindDatabase` checks the shared disk after `MAXMIND_STORAGE_TTL` (default 1 hour) and refreshes the local copy atomically whenever the remote version changes.
+
+
+Use exactly one regular `.mmdb` file per gzip archive. After the tar end marker only zero padding is accepted. The supported database types are `GeoLite2-City` and `GeoIP2-City` in city mode, and `GeoLite2-Country` and `GeoIP2-Country` in country mode.
+
+The driver reuses an in-memory reader. Install updates by atomic replacement. A failed verification leaves the previous database in place. Set `MAXMIND_PUBLISH_TIMEOUT` (for example `30s`) to give shared storage its own upload budget. By default publication uses the remaining HTTP timeout.
+
+Each refresh reads the shared object once, even if its timestamp is unchanged. Set the TTL with that transfer cost in mind. The local `.version` file contains the lowercase SHA-256 digest of the installed bytes. Two publishers can write during the same second without hiding a change.
 
 ## Custom drivers
 

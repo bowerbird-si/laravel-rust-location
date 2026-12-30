@@ -1289,11 +1289,12 @@ async fn maxmind_redirect_non_utf8_and_key_in_authority_rejected_before_transpor
     let stalled_updater = MaxMindDriver::new(
         MaxMindConfig::new()
             .with_local_path(&stalled_path)
+            .with_publish_timeout(Duration::from_millis(80))
             .with_license_key("secret-dl-key")
             .with_storage_disk(Arc::new(StalledDisk))
             .with_http(
                 HttpConfig::default()
-                    .with_timeout(Duration::from_millis(80))
+                    .with_timeout(Duration::from_secs(3))
                     .with_transport(dl_transport),
             ),
     );
@@ -1500,4 +1501,63 @@ fn position_and_fake_php_parity_boundaries() {
         Some(&Value::String(String::new())),
         "explicit empty IP must be preserved in to_php_map()"
     );
+}
+
+#[tokio::test]
+async fn shared_content_changes_within_one_timestamp() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("city.mmdb");
+    let disk = Arc::new(MemoryDisk::default());
+    let driver = MaxMindDriver::new(
+        MaxMindConfig::new()
+            .with_local_path(&path)
+            .with_storage_disk(disk.clone())
+            .with_storage_ttl(Duration::from_nanos(1)),
+    );
+    let stamp = SystemTime::now();
+    let mut city = synthetic_city_mmdb();
+    let request = LocationRequest::for_ip("192.0.2.10");
+    for name in ["Exampleford", "Exampletown"] {
+        let start = city.windows(11).position(|w| w == b"Exampleford").unwrap();
+        city[start..start + 11].copy_from_slice(name.as_bytes());
+        disk.put_now("maxmind/GeoLite2-City.mmdb", Bytes::from(city.clone()), stamp);
+        let _ = fs::remove_file(dir.path().join("city.mmdb.checked"));
+        let pos = driver
+            .lookup(&LookupContext::new(), &request)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pos.city_name.as_deref(), Some(name));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("city.mmdb.version")).unwrap(),
+            format!("{:x}", Bytes::copy_from_slice(&Sha256::digest(&city)))
+        );
+    }
+    let previous = fs::read(&path).unwrap();
+    disk.put_now(
+        "maxmind/GeoLite2-City.mmdb",
+        Bytes::from_static(b"invalid"),
+        stamp,
+    );
+    fs::remove_file(dir.path().join("city.mmdb.checked")).unwrap();
+    let pos = driver
+        .lookup(&LookupContext::new(), &request)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(pos.city_name.as_deref(), Some("Exampletown"));
+    assert_eq!(fs::read(path).unwrap(), previous);
+}
+
+#[test]
+fn exact_database_editions() {
+    let entries = BTreeMap::new();
+    for (name, kind) in [
+        ("Custom-City", MaxMindLocalType::City),
+        ("Custom-Country", MaxMindLocalType::Country),
+    ] {
+        let bytes = common::build_synthetic_mmdb(name, &["en".to_owned()], &entries);
+        assert!(laravel_rust_location_core::verify_mmdb_bytes(&bytes, kind).is_err());
+    }
 }

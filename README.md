@@ -136,7 +136,7 @@ Read the [documentation](docs/index.md) for [getting started](docs/getting-start
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-27 tests · 66 PHP fixtures · 6 fuzz targets (counted by `kit readme`)
+30 tests · 66 PHP fixtures · 7 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
@@ -151,7 +151,7 @@ Issues and pull requests are welcome, of any size: bug reports, failing test cas
 
 ## Credits
 
-Based on [`stevebauman/location`](https://github.com/stevebauman/location) (MIT). Uses [`maxminddb`](https://github.com/oschwald/maxminddb-rust) (ISC) for reading user-supplied MaxMind `.mmdb` databases. Third-party licence notices are kept in [NOTICE](NOTICE).
+Based on [`stevebauman/location`](https://github.com/stevebauman/location) (MIT). Uses [`laravel-rust-mmdb-core`](https://github.com/bowerbird-si/laravel-rust-mmdb) (MIT) for reading user-supplied MaxMind `.mmdb` databases. Third-party licence notices are kept in [NOTICE](NOTICE).
 
 ## Status and licence
 

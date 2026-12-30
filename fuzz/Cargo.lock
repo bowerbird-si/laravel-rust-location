@@ -531,12 +531,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
-name = "ipnetwork"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf370abdafd54d13e54a620e8c3e1145f28e46cc9d704bc6d94414559df41763"
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -620,8 +614,8 @@ dependencies = [
  "futures-util",
  "http",
  "ipnet",
+ "laravel-rust-mmdb-core",
  "libc",
- "maxminddb",
  "percent-encoding",
  "reqwest",
  "rustls",
@@ -644,6 +638,15 @@ dependencies = [
  "laravel-rust-location-core",
  "libfuzzer-sys",
  "url",
+]
+
+[[package]]
+name = "laravel-rust-mmdb-core"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "402ba9642821b38bd0e421c6c95f9efbfe7df073ed3184984fdd61f51e3b4267"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -679,18 +682,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "maxminddb"
-version = "0.34.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c9e49a0173dbb414d493b4120723a2a833829d7f8bf71fd80b0466fdcd17a16"
-dependencies = [
- "ipnetwork",
- "memchr",
- "serde",
- "thiserror",
-]
 
 [[package]]
 name = "memchr"

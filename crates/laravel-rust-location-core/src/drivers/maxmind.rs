@@ -2,12 +2,13 @@
 //!
 //! Corresponds to PHP's `Stevebauman\Location\Drivers\MaxMind`.
 
+use laravel_rust_mmdb_core::{Reader, ReaderOptions, Value};
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{self, Read};
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -108,6 +109,8 @@ pub struct MaxMindConfig {
     pub storage_path: String,
     /// Refresh check interval for `storage_disk` (defaults to 1 hour).
     pub storage_ttl: Duration,
+    /// Publication timeout (MAXMIND_PUBLISH_TIMEOUT). Zero inherits the HTTP budget.
+    pub publish_timeout: Duration,
     /// HTTP client settings for Web Service lookups and archive downloads.
     pub http: HttpConfig,
     /// Maximum `.tar.gz` download size in bytes (defaults to 256 MiB).
@@ -131,6 +134,7 @@ impl Default for MaxMindConfig {
             storage_disk: None,
             storage_path: DEFAULT_STORAGE_PATH.to_owned(),
             storage_ttl: DEFAULT_STORAGE_TTL,
+            publish_timeout: Duration::ZERO,
             http: HttpConfig::default(),
             max_archive_bytes: DEFAULT_MAX_ARCHIVE_BYTES,
             max_database_bytes: DEFAULT_MAX_DATABASE_BYTES,
@@ -258,6 +262,13 @@ impl MaxMindConfig {
         self
     }
 
+    /// Sets the shared database publication timeout for `location:update`.
+    #[must_use]
+    pub const fn with_publish_timeout(mut self, timeout: Duration) -> Self {
+        self.publish_timeout = timeout;
+        self
+    }
+
     /// Sets the HTTP transport configuration.
     #[must_use]
     pub fn with_http(mut self, http: HttpConfig) -> Self {
@@ -299,6 +310,32 @@ pub fn normalize_locales(locales: &[String]) -> Vec<String> {
 #[derive(Clone, Default)]
 pub struct MaxMindDriver {
     config: MaxMindConfig,
+    cache: OnceLock<ReaderCache>,
+}
+
+pub(crate) type ReaderCache = Arc<Mutex<Option<CachedReader>>>;
+
+pub(crate) struct CachedReader {
+    pub(crate) meta: std::fs::Metadata,
+    pub(crate) reader: Arc<Reader>,
+    pub(crate) digest: Option<String>,
+}
+
+impl CachedReader {
+    pub(crate) fn matches(&self, other: &std::fs::Metadata) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if self.meta.dev() != other.dev() || self.meta.ino() != other.ino() {
+                return false;
+            }
+        }
+        self.meta.len() == other.len()
+            && self
+                .meta
+                .modified()
+                .is_ok_and(|t| Some(t) == other.modified().ok())
+    }
 }
 
 impl fmt::Debug for MaxMindDriver {
@@ -311,7 +348,10 @@ impl MaxMindDriver {
     /// Creates a [`MaxMindDriver`] from the given [`MaxMindConfig`].
     #[must_use]
     pub const fn new(config: MaxMindConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            cache: OnceLock::new(),
+        }
     }
 
     /// Returns a reference to the driver configuration.
@@ -372,7 +412,8 @@ impl MaxMindDriver {
                 message: "MaxMind local path is required".to_owned(),
             });
         }
-        let db_cache = LocalMaxMindDatabase::from_config(&self.config);
+        let db_cache = LocalMaxMindDatabase::from_config(&self.config)
+            .with_cache(self.cache.get_or_init(Default::default).clone());
         let path = db_cache.path_with_context(ctx).await;
         if ctx.is_expired() {
             return Err(LocationError::Timeout { operation: "lookup" });
@@ -381,9 +422,11 @@ impl MaxMindDriver {
         let max_bytes = database_limit(self.config.max_database_bytes);
         let local_type = self.config.local_type;
         let owned_locales = locales.to_vec();
+        let cache = self.cache.get_or_init(Default::default).clone();
         let read_fut = async move {
             tokio::task::spawn_blocking(move || {
-                let meta = match std::fs::metadata(&path) {
+                let mut slot = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let meta = match std::fs::symlink_metadata(&path) {
                     Ok(m) => m,
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {
                         return Err(LocationError::NotFound);
@@ -400,6 +443,11 @@ impl MaxMindDriver {
                     });
                 }
 
+                if let Some(current) = slot.as_ref().filter(|c| c.matches(&meta)) {
+                    let reader = current.reader.clone();
+                    drop(slot);
+                    return lookup_reader(&reader, ip, &owned_locales, local_type);
+                }
                 let mut file = open_regular_nofollow(&path).map_err(|_| LocationError::DatabaseInvalid {
                     message: "failed to open local database".to_owned(),
                 })?;
@@ -416,7 +464,15 @@ impl MaxMindDriver {
                     });
                 }
 
-                lookup_mmdb_bytes(&bytes, ip, &owned_locales, local_type)
+                let reader = Arc::new(open_reader(bytes)?);
+                check_type(&reader, local_type)?;
+                *slot = Some(CachedReader {
+                    meta,
+                    reader: reader.clone(),
+                    digest: None,
+                });
+                drop(slot);
+                lookup_reader(&reader, ip, &owned_locales, local_type)
             })
             .await
             .map_err(|_| LocationError::DatabaseInvalid {
@@ -446,67 +502,17 @@ impl MaxMindDriver {
             let location = resp.location.ok_or(LocationError::UnsafeUrl {
                 operation: "resolve download redirect",
             })?;
-            if location.is_empty() || endpoint.scheme() != "https" {
-                return Err(LocationError::UnsafeUrl {
-                    operation: "resolve download redirect",
-                });
-            }
-            let mut base = endpoint.clone();
-            base.set_query(None);
-            base.set_fragment(None);
-            let target = base.join(&location).map_err(|_| LocationError::UnsafeUrl {
-                operation: "resolve download redirect",
-            })?;
-
-            if template.contains("{key}") {
-                // Prevent a relative redirect from inheriting a path segment containing `{key}`.
-                let unexpanded = Url::parse(template).map_err(|_| LocationError::UnsafeUrl {
-                    operation: "resolve download redirect",
-                })?;
-                let mut unexpanded_base = unexpanded;
-                unexpanded_base.set_query(None);
-                unexpanded_base.set_fragment(None);
-                let expected = unexpanded_base
-                    .join(&location)
-                    .map_err(|_| LocationError::UnsafeUrl {
-                        operation: "resolve download redirect",
-                    })?;
-                if expected.path() != target.path() {
-                    return Err(LocationError::UnsafeUrl {
-                        operation: "resolve download redirect",
-                    });
-                }
-            }
-
-            if percent_encoding::percent_decode_str(target.path())
-                .decode_utf8()
-                .is_err()
-                || target
-                    .query()
-                    .is_some_and(|q| percent_encoding::percent_decode_str(q).decode_utf8().is_err())
-            {
-                return Err(LocationError::UnsafeUrl {
-                    operation: "reject undecodable redirect",
-                });
-            }
-
-            let license_key = self.config.license_key_str();
-            if !license_key.is_empty() && url_contains_secret(&target, license_key) {
-                return Err(LocationError::UnsafeUrl {
-                    operation: "reject reflected license key in redirect",
-                });
-            }
-
-            let safe_target = validate_endpoint(target.as_str(), true)?;
+            let safe_target =
+                download_redirect(endpoint, template, &location, self.config.license_key_str())?;
             let follow_resp = self
                 .config
                 .http
-                .send_request(&ctx, safe_target, "maxmind", None, None, archive_limit)
+                .send_request(&ctx, safe_target.clone(), "maxmind", None, None, archive_limit)
                 .await?;
             if !(200..300).contains(&follow_resp.status) {
                 return Err(LocationError::Http {
                     driver: "maxmind",
-                    origin: Some(crate::error::url_origin(target.as_str())),
+                    origin: Some(crate::error::url_origin(safe_target.as_str())),
                     status: Some(follow_resp.status),
                     message: format!("status {}", follow_resp.status),
                 });
@@ -585,7 +591,8 @@ impl Updatable for MaxMindDriver {
                         message: "archive extraction task failed".to_owned(),
                     })??;
 
-            let db_cache = LocalMaxMindDatabase::from_config(&self.config);
+            let db_cache = LocalMaxMindDatabase::from_config(&self.config)
+                .with_cache(self.cache.get_or_init(Default::default).clone());
             db_cache.install_bytes(mmdb_bytes).await
         })
     }
@@ -684,8 +691,8 @@ impl MaxMindRecord {
 #[must_use]
 pub(crate) fn compatible_mmdb_type(db_type: &str, local_type: MaxMindLocalType) -> bool {
     match local_type {
-        MaxMindLocalType::Country => db_type.contains("Country"),
-        MaxMindLocalType::City => db_type.contains("City"),
+        MaxMindLocalType::Country => matches!(db_type, "GeoIP2-Country" | "GeoLite2-Country"),
+        MaxMindLocalType::City => matches!(db_type, "GeoIP2-City" | "GeoLite2-City"),
     }
 }
 
@@ -696,20 +703,60 @@ pub(crate) fn compatible_mmdb_type(db_type: &str, local_type: MaxMindLocalType) 
 /// # Errors
 ///
 /// Returns [`LocationError::DatabaseInvalid`] when the buffer cannot be parsed, fails
-/// [`maxminddb::Reader::verify`], or has an incompatible `database_type`.
+/// [`Reader::verify`], or has an incompatible `database_type`.
 pub fn verify_mmdb_bytes(mmdb_bytes: &[u8], local_type: MaxMindLocalType) -> Result<(), LocationError> {
-    let reader = maxminddb::Reader::from_source(mmdb_bytes).map_err(|_| LocationError::DatabaseInvalid {
-        message: "failed to open candidate database".to_owned(),
-    })?;
-    reader.verify().map_err(|_| LocationError::DatabaseInvalid {
-        message: "candidate database failed integrity verification".to_owned(),
-    })?;
-    if !compatible_mmdb_type(&reader.metadata().database_type, local_type) {
+    verified_reader(mmdb_bytes, local_type).map(drop)
+}
+
+pub(crate) fn verified_reader(
+    mmdb_bytes: &[u8],
+    local_type: MaxMindLocalType,
+) -> Result<Reader, LocationError> {
+    let reader = open_reader(mmdb_bytes)?;
+    reader.verify().map_err(|_| invalid_record())?;
+    check_type(&reader, local_type)?;
+    Ok(reader)
+}
+
+fn invalid_record() -> LocationError {
+    LocationError::DatabaseInvalid {
+        message: "invalid MaxMind database or record".to_owned(),
+    }
+}
+
+fn open_reader(data: impl Into<Arc<[u8]>>) -> Result<Reader, LocationError> {
+    let data = data.into();
+    let opts = ReaderOptions::new().with_max_file_size(data.len());
+    Reader::from_bytes_with_options(data, opts).map_err(|_| invalid_record())
+}
+
+fn check_type(reader: &Reader, local_type: MaxMindLocalType) -> Result<(), LocationError> {
+    let meta = reader.metadata().map_err(|_| invalid_record())?;
+    if !compatible_mmdb_type(&meta.database_type, local_type) {
         return Err(LocationError::DatabaseInvalid {
-            message: "candidate database type does not match configured local type".to_owned(),
+            message: "database type does not support configured lookup".to_owned(),
         });
     }
     Ok(())
+}
+
+// Reuse the web record schema, including its type checks and optional fields.
+fn record_json(value: Value) -> serde_json::Value {
+    match value {
+        Value::Map(map) => {
+            serde_json::Value::Object(map.into_iter().map(|(k, v)| (k, record_json(v))).collect())
+        }
+        Value::Array(a) => serde_json::Value::Array(a.into_iter().map(record_json).collect()),
+        Value::Utf8String(s) => s.into(),
+        Value::Double(n) => n.into(),
+        Value::Float(n) => n.into(),
+        Value::Uint16(n) => n.into(),
+        Value::Uint32(n) => n.into(),
+        Value::Uint64(n) => n.into(),
+        Value::Int32(n) => n.into(),
+        Value::Bool(b) => b.into(),
+        _ => serde_json::Value::Null,
+    }
 }
 
 /// Looks up `ip` in an in-memory `.mmdb` buffer with strict `database_type` matching.
@@ -726,45 +773,32 @@ pub fn lookup_mmdb_bytes(
     locales: &[String],
     local_type: MaxMindLocalType,
 ) -> Result<Option<Position>, LocationError> {
-    let reader = maxminddb::Reader::from_source(mmdb_bytes).map_err(|_| LocationError::DatabaseInvalid {
-        message: "failed to open database".to_owned(),
-    })?;
-    if !compatible_mmdb_type(&reader.metadata().database_type, local_type) {
-        return Err(LocationError::DatabaseInvalid {
-            message: "database type does not support configured lookup".to_owned(),
-        });
-    }
-    let lookup = reader.lookup(ip).map_err(|_| LocationError::DatabaseInvalid {
-        message: "database lookup failed".to_owned(),
-    })?;
-    if !lookup.has_data() {
-        return Err(LocationError::NotFound);
-    }
+    lookup_reader(&open_reader(mmdb_bytes)?, ip, locales, local_type)
+}
+
+fn lookup_reader(
+    reader: &Reader,
+    ip: IpAddr,
+    locales: &[String],
+    local_type: MaxMindLocalType,
+) -> Result<Option<Position>, LocationError> {
+    check_type(reader, local_type)?;
+    let value = reader
+        .get_ip(ip)
+        .map_err(|_| invalid_record())?
+        .ok_or(LocationError::NotFound)?;
     let normalized = normalize_locales(locales);
-    let record = match local_type {
+    let json = record_json(value);
+    let record: MaxMindRecord = match local_type {
         MaxMindLocalType::Country => {
-            let country_rec: Option<MaxMindCountryOnlyRecord> =
-                lookup.decode().map_err(|_| LocationError::DatabaseInvalid {
-                    message: "failed to decode country record".to_owned(),
-                })?;
-            let Some(country_rec) = country_rec else {
-                return Err(LocationError::NotFound);
-            };
+            let country: MaxMindCountryOnlyRecord =
+                serde_json::from_value(json).map_err(|_| invalid_record())?;
             MaxMindRecord {
-                country: country_rec.country,
-                ..MaxMindRecord::default()
+                country: country.country,
+                ..Default::default()
             }
         }
-        MaxMindLocalType::City => {
-            let city_rec: Option<MaxMindRecord> =
-                lookup.decode().map_err(|_| LocationError::DatabaseInvalid {
-                    message: "failed to decode city record".to_owned(),
-                })?;
-            let Some(city_rec) = city_rec else {
-                return Err(LocationError::NotFound);
-            };
-            city_rec
-        }
+        MaxMindLocalType::City => serde_json::from_value(json).map_err(|_| invalid_record())?,
     };
     let pos = record.into_position(&normalized);
     if pos.is_empty() { Ok(None) } else { Ok(Some(pos)) }
@@ -1030,4 +1064,67 @@ const fn archive_limit(max_bytes: u64) -> u64 {
     } else {
         max_bytes
     }
+}
+
+/// Resolves a MaxMind download redirect using the same rules as `location:update`.
+///
+/// # Errors
+/// Returns an error if the redirect is unsuitable for a download.
+pub fn download_redirect(
+    endpoint: &Url,
+    template: &str,
+    location: &str,
+    license_key: &str,
+) -> Result<Url, LocationError> {
+    if location.is_empty() || endpoint.scheme() != "https" {
+        return Err(LocationError::UnsafeUrl {
+            operation: "resolve download redirect",
+        });
+    }
+    let mut base = endpoint.clone();
+    base.set_query(None);
+    base.set_fragment(None);
+    let target = base.join(location).map_err(|_| LocationError::UnsafeUrl {
+        operation: "resolve download redirect",
+    })?;
+
+    if template.contains("{key}") {
+        // Prevent a relative redirect from inheriting a path segment containing `{key}`.
+        let unexpanded = Url::parse(template).map_err(|_| LocationError::UnsafeUrl {
+            operation: "resolve download redirect",
+        })?;
+        let mut unexpanded_base = unexpanded;
+        unexpanded_base.set_query(None);
+        unexpanded_base.set_fragment(None);
+        let expected = unexpanded_base
+            .join(location)
+            .map_err(|_| LocationError::UnsafeUrl {
+                operation: "resolve download redirect",
+            })?;
+        if expected.path() != target.path() {
+            return Err(LocationError::UnsafeUrl {
+                operation: "resolve download redirect",
+            });
+        }
+    }
+
+    if percent_encoding::percent_decode_str(target.path())
+        .decode_utf8()
+        .is_err()
+        || target
+            .query()
+            .is_some_and(|q| percent_encoding::percent_decode_str(q).decode_utf8().is_err())
+    {
+        return Err(LocationError::UnsafeUrl {
+            operation: "reject undecodable redirect",
+        });
+    }
+
+    if !license_key.is_empty() && url_contains_secret(&target, license_key) {
+        return Err(LocationError::UnsafeUrl {
+            operation: "reject reflected license key in redirect",
+        });
+    }
+
+    validate_endpoint(target.as_str(), true)
 }

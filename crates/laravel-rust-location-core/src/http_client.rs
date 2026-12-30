@@ -579,35 +579,33 @@ struct SafeDnsResolver {
 
 impl Resolve for SafeDnsResolver {
     fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        self.resolve_with(
+            async move { tokio::net::lookup_host((host, 0)).await },
+            allowed_target,
+        )
+    }
+}
+
+impl SafeDnsResolver {
+    fn resolve_with<I: Iterator<Item = SocketAddr> + Send + 'static>(
+        &self,
+        lookup: impl Future<Output = io::Result<I>> + Send + 'static,
+        allowed: fn(IpAddr) -> bool,
+    ) -> Resolving {
         let timeout = self.connect_timeout;
         Box::pin(async move {
             type BoxErr = Box<dyn std::error::Error + Send + Sync>;
-            let host = name.as_str().to_owned();
-            let addrs: Vec<SocketAddr> =
-                match tokio::time::timeout(timeout, tokio::net::lookup_host((host.as_str(), 0))).await {
-                    Ok(Ok(lookup)) => lookup.collect(),
-                    Ok(Err(err)) => return Err(Box::new(err) as BoxErr),
-                    Err(_) => {
-                        return Err(
-                            Box::new(io::Error::new(io::ErrorKind::TimedOut, "DNS lookup timed out"))
-                                as BoxErr,
-                        );
-                    }
-                };
-            if addrs.is_empty() {
-                return Err(Box::new(io::Error::new(
-                    io::ErrorKind::AddrNotAvailable,
-                    "DNS lookup returned no addresses",
-                )) as BoxErr);
-            }
-            for addr in &addrs {
-                if !allowed_target(addr.ip()) {
+            let addrs: Vec<SocketAddr> = match tokio::time::timeout(timeout, lookup).await {
+                Ok(Ok(lookup)) => lookup.collect(),
+                Ok(Err(err)) => return Err(Box::new(err) as BoxErr),
+                Err(_) => {
                     return Err(
-                        Box::new(io::Error::new(io::ErrorKind::PermissionDenied, SsrfBlockedMarker))
-                            as BoxErr,
+                        Box::new(io::Error::new(io::ErrorKind::TimedOut, "DNS lookup timed out")) as BoxErr,
                     );
                 }
-            }
+            };
+            validate_answers(&addrs, allowed)?;
             let iter: Addrs = Box::new(addrs.into_iter());
             Ok(iter)
         })
@@ -760,4 +758,45 @@ pub fn allowed_target(ip: IpAddr) -> bool {
             !ranges.v6.iter().any(|net| net.contains(&v6))
         }
     }
+}
+
+fn validate_answers(
+    addrs: &[SocketAddr],
+    allowed: impl Fn(IpAddr) -> bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    type BoxErr = Box<dyn std::error::Error + Send + Sync>;
+    if addrs.is_empty() {
+        return Err(Box::new(io::Error::new(
+            io::ErrorKind::AddrNotAvailable,
+            "DNS lookup returned no addresses",
+        )) as BoxErr);
+    }
+    for addr in addrs {
+        if !allowed(addr.ip()) {
+            return Err(
+                Box::new(io::Error::new(io::ErrorKind::PermissionDenied, SsrfBlockedMarker)) as BoxErr,
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn resolver_checks_the_entire_answer() {
+    let public = SocketAddr::from(([192, 0, 2, 1], 443));
+    let private = SocketAddr::from(([192, 0, 2, 2], 443));
+    // Model both classifications using documentation addresses.
+    let resolver = SafeDnsResolver {
+        connect_timeout: Duration::from_secs(1),
+    };
+    let resolve = |answers: Vec<SocketAddr>| {
+        resolver.resolve_with(async move { Ok(answers.into_iter()) }, |ip| {
+            ip == IpAddr::from([192, 0, 2, 1])
+        })
+    };
+    assert!(resolve(vec![public]).await.is_ok());
+    assert!(resolve(vec![public, private]).await.is_err());
+    assert!(resolve(vec![private, public]).await.is_err());
 }

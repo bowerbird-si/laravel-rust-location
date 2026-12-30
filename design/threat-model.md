@@ -115,19 +115,20 @@ Assets protected by this package:
   trailing compressed-stream suffixes (verifying full input consumption on `bufread::GzDecoder`),
   and gzip decompression bombs (draining through the gzip trailer to verify CRC32).
 - **Atomic installation & sidecar hardening (`LocalMaxMindDatabase`):** Validates candidate bytes
-  with `verify_mmdb_bytes` (`maxminddb::Reader::from_source` + `Reader::verify()` + `database_type`
+  with `verify_mmdb_bytes` (`Reader::from_bytes_with_options` + `Reader::verify()` + `database_type`
   check) on Tokio's blocking thread pool before writing a private temporary file in the destination
   directory and atomically renaming it under an async deadline-aware `.lock` advisory file lock
   (`File::try_lock` with yielding retries, never blocking runtime workers). Shared-storage awaits
   are bounded by the remaining lookup deadline and fall back to an existing local `.mmdb` when
   storage stalls. Newly created cache directories receive `0700` permissions via `DirBuilder`,
-  while existing parent directories retain their permissions untouched. On Unix, `.lock`,
-  `.version`, and local `.mmdb` opens refuse symlinks and non-regular files (`O_NOFOLLOW | O_NONBLOCK`).
-  Sidecar `.version` records both shared-storage version/timestamp and SHA-256 content digest.
-- **Binary `.mmdb` parsing:** Delegated to the pure-Rust ISC-licensed `maxminddb` crate (default
+  while existing parent directories retain their permissions untouched. On Unix, `.lock` and local `.mmdb` opens refuse symlinks and non-regular files (`O_NOFOLLOW | O_NONBLOCK`).
+  Sidecar `.version` records the SHA-256 digest of the installed bytes.
+- **Binary `.mmdb` parsing:** Delegated to the pure-Rust `laravel-rust-mmdb-core` crate (default
   features, `#![forbid(unsafe_code)]` in our workspace).
 
 ## Fuzz targets
+
+- `maxmind_redirect` checks the single redirect allowed during a database download.
 
 Six `libFuzzer` targets live under `fuzz/` with committed seed corpora:
 

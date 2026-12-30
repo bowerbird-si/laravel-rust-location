@@ -13,8 +13,11 @@ use bytes::Bytes;
 use futures_util::future::BoxFuture;
 use sha2::{Digest, Sha256};
 
-use crate::drivers::maxmind::{MaxMindConfig, MaxMindLocalType, database_limit, verify_mmdb_bytes};
+use crate::drivers::maxmind::{
+    CachedReader, MaxMindConfig, MaxMindLocalType, ReaderCache, database_limit, verified_reader,
+};
 use crate::error::LocationError;
+type PreparedDatabase = (String, Option<(tempfile::NamedTempFile, CachedReader)>);
 use crate::http_client::{DEFAULT_HTTP_TIMEOUT, LookupContext};
 
 /// Default shared storage path for the MaxMind database.
@@ -39,8 +42,7 @@ pub trait StorageDisk: Send + Sync {
     /// Returns a version identifier for `path` (for example a content digest or ETag).
     ///
     /// Defaults to formatting [`Self::last_modified`] as nanoseconds since the Unix epoch.
-    /// Backends that expose a content digest or object version may override this for stronger
-    /// multi-publisher consistency.
+    /// Timestamp precision depends on the backend. Refresh uses the SHA-256 of the bytes read.
     fn version<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<Option<String>, LocationError>> {
         Box::pin(async move {
             let modified = self.last_modified(path).await?;
@@ -53,7 +55,7 @@ pub trait StorageDisk: Send + Sync {
 /// replacement of a MaxMind database (PHP: `LocalMaxMindDatabase`).
 ///
 /// Lock acquisition is async and deadline-aware (`try_lock` with yielding retries), and blocking
-/// file I/O plus [`maxminddb::Reader::verify`] run on Tokio's blocking thread pool.
+/// file I/O plus `Reader::verify` run on Tokio's blocking thread pool.
 #[derive(Clone)]
 pub struct LocalMaxMindDatabase {
     path: PathBuf,
@@ -63,6 +65,8 @@ pub struct LocalMaxMindDatabase {
     ttl: Duration,
     max_bytes: u64,
     storage_timeout: Duration,
+    publish_timeout: Duration,
+    cache: Option<ReaderCache>,
 }
 
 impl std::fmt::Debug for LocalMaxMindDatabase {
@@ -79,6 +83,11 @@ impl std::fmt::Debug for LocalMaxMindDatabase {
 }
 
 impl LocalMaxMindDatabase {
+    pub(crate) fn with_cache(mut self, cache: ReaderCache) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
     /// Constructs a [`LocalMaxMindDatabase`] from a [`MaxMindConfig`].
     #[must_use]
     pub fn from_config(cfg: &MaxMindConfig) -> Self {
@@ -105,6 +114,8 @@ impl LocalMaxMindDatabase {
             ttl,
             max_bytes: database_limit(cfg.max_database_bytes),
             storage_timeout,
+            publish_timeout: cfg.publish_timeout,
+            cache: None,
         }
     }
 
@@ -192,9 +203,9 @@ impl LocalMaxMindDatabase {
         let dir = self.directory();
         create_private_dir(&dir)?;
         let lock_path = sidecar_path(&self.path, ".lock");
-        let _lock = acquire_file_lock(lock_path, true, &effective_ctx).await?;
+        let lock = acquire_file_lock(lock_path, true, &effective_ctx).await?;
 
-        let (temp, digest) = self
+        let (digest, candidate) = self
             .prepare_verified_temp_async(&effective_ctx, mmdb_bytes.clone())
             .await?;
         if effective_ctx.is_expired() {
@@ -203,51 +214,51 @@ impl LocalMaxMindDatabase {
             });
         }
         // Commit the live rename and version invalidation synchronously while `_lock` is held.
-        self.commit_prepared_temp(temp)?;
+        if let Some((temp, reader)) = candidate {
+            self.commit_prepared_temp(temp, reader)?;
+        }
 
         if let Some(disk) = &self.disk {
+            let publish_ctx = if self.publish_timeout.is_zero() {
+                effective_ctx.clone()
+            } else {
+                LookupContext::with_timeout(
+                    ctx.remaining()
+                        .map_or(self.publish_timeout, |rem| rem.min(self.publish_timeout)),
+                )
+            };
             if let Err(err) = await_with_context(
-                &effective_ctx,
+                &publish_ctx,
                 "publish shared database",
                 disk.write(&self.storage_path, mmdb_bytes),
             )
             .await
             {
-                let _ = self.mark_checked();
+                let _ = self.finish_metadata(lock, None).await;
                 return Err(err);
             }
-            let version = match await_with_context(
-                &effective_ctx,
-                "read published database version",
-                disk.version(&self.storage_path),
-            )
-            .await
-            {
-                Ok(Some(v)) => format!("{v}:{digest}"),
-                Ok(None) => digest,
-                Err(LocationError::Timeout { operation }) => {
-                    return Err(LocationError::Timeout { operation });
-                }
-                Err(_) => {
-                    return Err(LocationError::DatabaseInvalid {
-                        message: "failed to read published database version".to_owned(),
-                    });
-                }
-            };
-            self.write_version(&version)?;
-            self.mark_checked()?;
-        } else {
-            let modified = fs::metadata(&self.path).and_then(|m| m.modified()).map_err(|_| {
-                LocationError::DatabaseInvalid {
-                    message: "failed to stat installed database".to_owned(),
-                }
-            })?;
-            let version = format!("{}:{digest}", format_timestamp_version(modified));
-            self.write_version(&version)?;
-            self.mark_checked()?;
         }
+        self.finish_metadata(lock, Some(digest)).await
+    }
 
-        Ok(())
+    // Move the lock with the task so cancellation cannot leave an older writer running unlocked.
+    async fn finish_metadata(
+        &self,
+        lock: FileLockGuard,
+        digest: Option<String>,
+    ) -> Result<(), LocationError> {
+        let this = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _lock = lock;
+            if let Some(version) = digest {
+                this.write_version(&version)?;
+            }
+            this.mark_checked()
+        })
+        .await
+        .map_err(|_| LocationError::DatabaseInvalid {
+            message: "database metadata task failed".to_owned(),
+        })?
     }
 
     /// Reads `source_path` (bounded by `max_database_bytes`), validates it, and installs it atomically.
@@ -257,23 +268,32 @@ impl LocalMaxMindDatabase {
     /// Returns [`LocationError::DatabaseInvalid`] if the file cannot be read, exceeds the size cap,
     /// or fails MaxMind verification.
     pub async fn install_from_path(&self, source_path: &Path) -> Result<(), LocationError> {
-        let mut file = open_regular_nofollow(source_path).map_err(|_| LocationError::DatabaseInvalid {
-            message: "failed to open source database".to_owned(),
-        })?;
-        let mut buf = Vec::new();
-        let limit = self.max_bytes.saturating_add(1);
-        Read::by_ref(&mut file)
-            .take(limit)
-            .read_to_end(&mut buf)
-            .map_err(|_| LocationError::DatabaseInvalid {
-                message: "failed to read source database".to_owned(),
+        let path = source_path.to_owned();
+        let limit = self.max_bytes;
+        let data = tokio::task::spawn_blocking(move || {
+            let mut file = open_regular_nofollow(&path).map_err(|_| LocationError::DatabaseInvalid {
+                message: "failed to open source database".to_owned(),
             })?;
-        if (buf.len() as u64) > self.max_bytes {
-            return Err(LocationError::DatabaseInvalid {
-                message: "source database exceeds maximum size".to_owned(),
-            });
-        }
-        self.install_bytes(Bytes::from(buf)).await
+            let mut buf = Vec::new();
+
+            Read::by_ref(&mut file)
+                .take(limit.saturating_add(1))
+                .read_to_end(&mut buf)
+                .map_err(|_| LocationError::DatabaseInvalid {
+                    message: "failed to read source database".to_owned(),
+                })?;
+            if (buf.len() as u64) > limit {
+                return Err(LocationError::DatabaseInvalid {
+                    message: "source database exceeds maximum size".to_owned(),
+                });
+            }
+            Ok(Bytes::from(buf))
+        })
+        .await
+        .map_err(|_| LocationError::DatabaseInvalid {
+            message: "database read task failed".to_owned(),
+        })??;
+        self.install_bytes(data).await
     }
 
     async fn try_refresh(&self, ctx: &LookupContext, wait_for_lock: bool) -> Result<(), LocationError> {
@@ -283,33 +303,13 @@ impl LocalMaxMindDatabase {
         let dir = self.directory();
         create_private_dir(&dir)?;
         let lock_path = sidecar_path(&self.path, ".lock");
-        let _lock = acquire_file_lock(lock_path, wait_for_lock, ctx).await?;
+        let lock = acquire_file_lock(lock_path, wait_for_lock, ctx).await?;
 
         if !self.is_expired() {
             return Ok(());
         }
 
         let result = async {
-            let remote_version = await_with_context(
-                ctx,
-                "check shared database version",
-                disk.version(&self.storage_path),
-            )
-            .await
-            .map_err(|err| match err {
-                LocationError::Timeout { operation } => LocationError::Timeout { operation },
-                _ => LocationError::DatabaseInvalid {
-                    message: "failed to check shared database version".to_owned(),
-                },
-            })?;
-
-            if fs::metadata(&self.path).is_ok()
-                && let Some(ref remote_ver) = remote_version
-                && self.matches_remote_version(remote_ver)
-            {
-                return Ok(());
-            }
-
             let data = await_with_context(
                 ctx,
                 "read shared database",
@@ -322,33 +322,34 @@ impl LocalMaxMindDatabase {
                     message: "failed to read shared database".to_owned(),
                 },
             })?;
-            let (temp, digest) = self.prepare_verified_temp_async(ctx, data).await?;
+            let (digest, candidate) = self.prepare_verified_temp_async(ctx, data).await?;
             if ctx.is_expired() {
                 return Err(LocationError::Timeout {
                     operation: "refresh database",
                 });
             }
-            self.commit_prepared_temp(temp)?;
-            let stored_version = match remote_version {
-                Some(v) => format!("{v}:{digest}"),
-                None => digest,
-            };
-            self.write_version(&stored_version)?;
-            Ok(())
+            if let Some((temp, reader)) = candidate {
+                self.commit_prepared_temp(temp, reader)?;
+            }
+            Ok(digest)
         }
         .await;
-
-        if fs::metadata(&self.path).is_ok() {
-            let _ = self.mark_checked();
+        match result {
+            Ok(digest) => self.finish_metadata(lock, Some(digest)).await,
+            Err(err) => {
+                if fs::metadata(&self.path).is_ok() {
+                    let _ = self.finish_metadata(lock, None).await;
+                }
+                Err(err)
+            }
         }
-        result
     }
 
     async fn prepare_verified_temp_async(
         &self,
         ctx: &LookupContext,
         data: Bytes,
-    ) -> Result<(tempfile::NamedTempFile, String), LocationError> {
+    ) -> Result<PreparedDatabase, LocationError> {
         let this = self.clone();
         let fut = async move {
             tokio::task::spawn_blocking(move || this.prepare_verified_temp_sync(&data))
@@ -360,18 +361,25 @@ impl LocalMaxMindDatabase {
         await_with_context(ctx, "verify database", fut).await
     }
 
-    fn prepare_verified_temp_sync(
-        &self,
-        data: &[u8],
-    ) -> Result<(tempfile::NamedTempFile, String), LocationError> {
+    fn prepare_verified_temp_sync(&self, data: &[u8]) -> Result<PreparedDatabase, LocationError> {
         if (data.len() as u64) > self.max_bytes {
             return Err(LocationError::DatabaseInvalid {
                 message: "candidate database exceeds maximum size".to_owned(),
             });
         }
 
-        verify_mmdb_bytes(data, self.local_type)?;
         let digest = sha256_hex(data);
+        if let Some(cache) = &self.cache
+            && let Ok(slot) = cache.try_lock()
+            && let Some(reader) = slot.as_ref()
+            && reader.digest.as_ref() == Some(&digest)
+            && let Ok(meta) = fs::symlink_metadata(&self.path)
+            && meta.is_file()
+            && reader.matches(&meta)
+        {
+            return Ok((digest, None));
+        }
+        let reader = Arc::new(verified_reader(data, self.local_type)?);
 
         let dir = self.directory();
         let mut temp = tempfile::Builder::new()
@@ -386,10 +394,30 @@ impl LocalMaxMindDatabase {
                 message: "failed to write temporary database file".to_owned(),
             })?;
 
-        Ok((temp, digest))
+        let meta = temp
+            .as_file()
+            .metadata()
+            .map_err(|_| LocationError::DatabaseInvalid {
+                message: "failed to stat candidate database".to_owned(),
+            })?;
+        Ok((
+            digest.clone(),
+            Some((
+                temp,
+                CachedReader {
+                    meta,
+                    reader,
+                    digest: Some(digest),
+                },
+            )),
+        ))
     }
 
-    fn commit_prepared_temp(&self, temp: tempfile::NamedTempFile) -> Result<(), LocationError> {
+    fn commit_prepared_temp(
+        &self,
+        temp: tempfile::NamedTempFile,
+        candidate: CachedReader,
+    ) -> Result<(), LocationError> {
         if self.disk.is_some() {
             let ver_path = sidecar_path(&self.path, ".version");
             if let Err(err) = fs::remove_file(&ver_path)
@@ -401,10 +429,16 @@ impl LocalMaxMindDatabase {
             }
         }
 
+        // A concurrent cold read may hold the slot. Its next lookup will detect
+        // the rename by file identity. Never block the async executor on that read.
+        let slot = self.cache.as_ref().and_then(|cache| cache.try_lock().ok());
         temp.persist(&self.path)
             .map_err(|_| LocationError::DatabaseInvalid {
                 message: "failed to atomically replace database".to_owned(),
             })?;
+        if let Some(mut slot) = slot {
+            *slot = Some(candidate);
+        }
         Ok(())
     }
 
@@ -429,24 +463,6 @@ impl LocalMaxMindDatabase {
             Ok(elapsed) => elapsed >= self.ttl,
             Err(_) => false,
         }
-    }
-
-    fn matches_remote_version(&self, remote_version: &str) -> bool {
-        let ver_path = sidecar_path(&self.path, ".version");
-        let Ok(mut f) = open_regular_nofollow(&ver_path) else {
-            return false;
-        };
-        let mut buf = Vec::new();
-        if Read::by_ref(&mut f).take(160).read_to_end(&mut buf).is_err() {
-            return false;
-        }
-        let Ok(stored) = std::str::from_utf8(&buf) else {
-            return false;
-        };
-        stored == remote_version
-            || stored
-                .strip_prefix(remote_version)
-                .is_some_and(|rest| rest.starts_with(':'))
     }
 
     fn write_version(&self, version: &str) -> Result<(), LocationError> {

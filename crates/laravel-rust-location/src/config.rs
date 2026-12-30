@@ -69,6 +69,8 @@ pub struct MaxMindSettings {
     pub storage_path: String,
     /// Shared-storage refresh TTL (`MAXMIND_STORAGE_TTL`, default 1 hour).
     pub storage_ttl: Duration,
+    /// Publication timeout (MAXMIND_PUBLISH_TIMEOUT). Zero inherits the HTTP budget.
+    pub publish_timeout: Duration,
     /// Maximum `.tar.gz` archive download size in bytes (default 256 MiB).
     pub max_archive_bytes: u64,
     /// Maximum `.mmdb` database size in bytes (default 512 MiB).
@@ -93,6 +95,7 @@ impl Default for MaxMindSettings {
             storage_disk: None,
             storage_path: DEFAULT_STORAGE_PATH.to_owned(),
             storage_ttl: DEFAULT_STORAGE_TTL,
+            publish_timeout: Duration::ZERO,
             max_archive_bytes: DEFAULT_MAX_ARCHIVE_BYTES,
             max_database_bytes: DEFAULT_MAX_DATABASE_BYTES,
             custom_storage_disk: None,
@@ -349,6 +352,12 @@ impl LocationConfig {
                 Err(msg) => cfg.env_errors.push(format!("MAXMIND_STORAGE_TTL: {msg}")),
             }
         }
+        if let Some(raw) = read_non_empty(env, "MAXMIND_PUBLISH_TIMEOUT") {
+            match parse_positive_duration(&raw) {
+                Ok(d) => cfg.maxmind.publish_timeout = d,
+                Err(msg) => cfg.env_errors.push(format!("MAXMIND_PUBLISH_TIMEOUT: {msg}")),
+            }
+        }
 
         cfg
     }
@@ -390,6 +399,7 @@ impl LocationConfig {
         }
         if self.http_timeout > MAX_CONFIG_DURATION
             || self.http_connect_timeout > MAX_CONFIG_DURATION
+            || self.maxmind.publish_timeout > MAX_CONFIG_DURATION
             || self.maxmind.storage_ttl > MAX_CONFIG_DURATION
             || self.total_timeout.is_some_and(|d| d > MAX_CONFIG_DURATION)
         {
@@ -540,6 +550,7 @@ impl LocationConfig {
                         .with_local_path(self.maxmind.local_path.clone())
                         .with_storage_path(self.maxmind.storage_path.clone())
                         .with_storage_ttl(self.maxmind.storage_ttl)
+                        .with_publish_timeout(self.maxmind.publish_timeout)
                         .with_http(http_cfg.clone())
                         .with_max_archive_bytes(self.maxmind.max_archive_bytes)
                         .with_max_database_bytes(self.maxmind.max_database_bytes);
